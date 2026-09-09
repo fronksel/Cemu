@@ -166,6 +166,9 @@ struct AArch64GenContext_t : CodeGenerator
 			nop();
 	}
 
+	// cold code emitted after the main code
+	std::vector<std::function<void()>> m_coldCode;
+
 	std::map<IMLSegment*, size_t> segmentStarts;
 	void storeSegmentStart(IMLSegment* imlSegment)
 	{
@@ -1653,6 +1656,9 @@ bool PPCRecompiler_generateAArch64Code(struct PPCRecFunction_t* PPCRecFunction, 
 	{
 		return false;
 	}
+
+	for (size_t i = 0; i < aarch64GenContext.m_coldCode.size(); i++)
+		aarch64GenContext.m_coldCode[i]();
 
 	// processAllJumps() moves the write position back to each jump. Without restoring it afterwards,
 	// readyRE() only clears the instruction cache up to the last jump and the CPU may run stale code after it
