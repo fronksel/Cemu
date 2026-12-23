@@ -11,6 +11,9 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
 
+/** [isIcon] is false for an ordinary picture, that has to be shown whole and in a frame. */
+class PortalPicture(val bitmap: Bitmap, val isIcon: Boolean)
+
 /**
  * Pictures of figures and elements, by name.
  *
@@ -24,6 +27,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val bitmaps = HashMap<String, Bitmap?>()
+    private val pictures = HashMap<String, PortalPicture?>()
 
     @Volatile
     private var isClosed = false
@@ -38,10 +42,14 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         downloadFolder.mkdirs()
     }
 
-    fun figure(figure: PortalFigure): Bitmap? = bitmaps.getOrPut("figure/${figure.fileName}/${figure.name}") {
-        figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
-            ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded("$it Icon.png")) }
-    }
+    fun figure(figure: PortalFigure): PortalPicture? =
+        pictures.getOrPut("${figure.fileName}/${figure.name}") {
+            val icon = figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
+                ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + ICON)) }
+            icon?.let { PortalPicture(it, true) }
+                ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) }
+                    ?.let { PortalPicture(it, false) }
+        }
 
     fun element(element: PortalElement): Bitmap? = bitmaps.getOrPut("element/${element.name}") {
         findOwn(element.label) ?: decode(downloaded(element.wikiFile))
@@ -70,7 +78,10 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     private fun wanted(figures: List<PortalFigure>): List<List<String>> =
         PortalElement.entries.map { listOf(it.wikiFile) } +
-            figures.map { figure -> figure.iconNames.map { "$it Icon.png" } }.distinct()
+            figures.map { figure ->
+                // Only a figure without an icon of its own needs the picture of its page.
+                figure.iconNames.map { it + ICON } + figure.iconNames.map { it + PAGE }
+            }.distinct()
 
     fun canDownload(figures: List<PortalFigure>) =
         progress == null && figures.isNotEmpty() && wanted(figures).any { !isSettled(it) }
@@ -89,7 +100,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
                     for (name in names) {
                         if (downloaded(name).isFile) break
                         if (missing(name).isFile) continue
-                        if (fetch(name)) break
+                        if (name.endsWith(PAGE)) {
+                            if (fetchFromPage(name)) break
+                        } else if (fetch("$FILES${encode(name)}", name)) {
+                            break
+                        }
                         missing(name).createNewFile()
                     }
                 } catch (exception: IOException) {
@@ -107,32 +122,51 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
                 progress = null
                 message = failure?.let { "Download stopped: $it" }
                 bitmaps.clear()
+                pictures.clear()
                 onChanged()
             }
         }
     }
 
-    /** True if saved, false if the wiki has no such file. Throws if the wiki cannot be reached. */
-    private fun fetch(wikiFile: String): Boolean {
-        val name = URLEncoder.encode(wikiFile.replace(' ', '_'), "UTF-8").replace("+", "%20")
-        val connection = URL("$WIKI$name").openConnection() as HttpURLConnection
+    private fun encode(name: String) =
+        URLEncoder.encode(name.replace(' ', '_'), "UTF-8").replace("+", "%20")
+
+    /** The answer, or null if the wiki has no such thing. Throws if the wiki cannot be reached. */
+    private fun read(address: String, isOptional: Boolean = false): ByteArray? {
+        val connection = URL(address).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = TIMEOUT_MILLIS
             connection.readTimeout = TIMEOUT_MILLIS
             connection.setRequestProperty("User-Agent", "Cemu-Android-Portal/1.0")
-            connection.setRequestProperty("Accept", "image/png,image/webp,image/*")
+            connection.setRequestProperty("Accept", "image/png,image/webp,image/*,application/json")
             val status = connection.responseCode
-            if (status == HttpURLConnection.HTTP_NOT_FOUND) return false
+            if (status == HttpURLConnection.HTTP_NOT_FOUND) return null
+            // A refused extra lookup must not keep the other icons from being downloaded.
+            if (isOptional && status in 400..428) return null
             if (status != HttpURLConnection.HTTP_OK) throw IOException("the wiki answered $status")
-            val bytes = connection.inputStream.use { it.readBytes() }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0) return false
-            val temporary = File(downloadFolder, "download.tmp")
-            temporary.writeBytes(bytes)
-            return temporary.renameTo(downloaded(wikiFile))
+            return connection.inputStream.use { it.readBytes() }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    /** True if [address] is a picture, that is now saved as [name]. */
+    private fun fetch(address: String, name: String): Boolean {
+        val bytes = read(address) ?: return false
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0) return false
+        val temporary = File(downloadFolder, "download.tmp")
+        temporary.writeBytes(bytes)
+        return temporary.renameTo(downloaded(name))
+    }
+
+    /** Saves the picture that belongs to the wiki page with the title in [name]. */
+    private fun fetchFromPage(name: String): Boolean {
+        val title = name.removeSuffix(PAGE)
+        val answer = read("$API${encode(title)}", isOptional = true)?.toString(Charsets.UTF_8) ?: return false
+        return PortalWikiAnswer.pictures(answer, title).any { picture ->
+            fetch(if (picture.startsWith("https://")) picture else "$FILES${encode(picture)}", name)
         }
     }
 
@@ -142,10 +176,36 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     }
 
     private companion object {
-        const val WIKI = "https://skylanders.fandom.com/wiki/Special:FilePath/"
+        const val FILES = "https://skylanders.fandom.com/wiki/Special:FilePath/"
+        const val API = "https://skylanders.fandom.com/api.php?action=query&format=json&redirects=1" +
+            "&prop=pageimages%7Cimages&piprop=thumbnail&pithumbsize=512&imlimit=max&titles="
+        const val ICON = " Icon.png"
+        const val PAGE = " Page.png"
         const val TIMEOUT_MILLIS = 15_000
         const val PAUSE_MILLIS = 150L
         const val WANTED_PIXELS = 312
         val OWN_EXTENSIONS = listOf("png", "webp", "jpg", "jpeg")
     }
+}
+
+object PortalWikiAnswer {
+    private val thumbnail = Regex("\"source\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+    private val file = Regex("\"title\"\\s*:\\s*\"File:((?:[^\"\\\\]|\\\\.)*)\"")
+    private val unicode = Regex("\\\\u([0-9a-fA-F]{4})")
+
+    /** Addresses and file names of pictures of [title] in an answer about its page, best one first. */
+    fun pictures(answer: String, title: String): List<String> {
+        val wanted = plain(title)
+        val files = file.findAll(answer).map { unescape(it.groupValues[1]) }
+            .filter { it.substringAfterLast('.').lowercase() in listOf("png", "jpg", "jpeg", "webp") }
+            .filter { wanted in plain(it) }.toList()
+        val (icons, others) = files.partition { "icon" in it.lowercase() }
+        val main = thumbnail.findAll(answer).map { unescape(it.groupValues[1]) }.filter { it.startsWith("https://") }
+        return (icons + main + others).distinct().take(3)
+    }
+
+    private fun plain(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun unescape(value: String) =
+        unicode.replace(value) { it.groupValues[1].toInt(16).toChar().toString() }.replace("\\/", "/").replace("\\\"", "\"")
 }

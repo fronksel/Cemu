@@ -90,12 +90,16 @@ class PortalPresentation(
             val x = width / 2f
             val y = height / 2f
             val radius = minOf(x, y) * 0.8f
-            paint.color = 0xCC6D7F83.toInt()
+            paint.color = 0xE6414F5A.toInt()
             canvas.drawCircle(x, y, radius, paint)
-            paint.color = 0xCC4FB3FF.toInt()
+            paint.color = 0xE698AAB3.toInt()
             canvas.drawCircle(x, y, radius * 0.8f, paint)
-            paint.color = 0xE60C1A21.toInt()
+            paint.color = 0xFFF7FAFF.toInt()
             canvas.drawCircle(x, y, radius * 0.66f, paint)
+            paint.color = 0xFFCFDCF0.toInt()
+            canvas.drawCircle(x, y, radius * 0.4f, paint)
+            paint.color = 0xFFF7FAFF.toInt()
+            canvas.drawCircle(x, y, radius * 0.22f, paint)
         }
     }
 

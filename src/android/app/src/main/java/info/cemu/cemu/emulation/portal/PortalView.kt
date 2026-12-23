@@ -1,23 +1,24 @@
 package info.cemu.cemu.emulation.portal
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -86,24 +87,27 @@ class PortalView(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f
-        strokeCap = Paint.Cap.ROUND
-        pathEffect = DashPathEffect(floatArrayOf(3f, 12f), 0f)
-    }
     private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val heavy = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val bold = Typeface.create("sans-serif", Typeface.BOLD)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shapes = HashMap<String, Path>()
-    private val rim = wavyRim(168f, 5f)
-    private val innerRim = wavyRim(152f, 3f)
     private val circle = Path()
+    private val shades = HashMap<Long, Shader>()
+    private val stage = PortalStage(CENTER_X, CENTER_Y)
+
+    /** What the stage shows: the figure, or the top and the bottom half. */
+    private var shown: Pair<PortalFigure?, PortalFigure?> = placed[0] to placed[1]
+    private var gone: Pair<PortalFigure?, PortalFigure?> = null to null
+    private val arrivals = LongArray(PORTAL_SLOT_COUNT)
+    private var hintUntil = 0L
+    private val nextFrame = Runnable { invalidate() }
 
     init {
         isHapticFeedbackEnabled = true
         reload()
+        shown = placed[0] to placed[1]
+        (placed[0] ?: placed[1])?.let { stage.show(it.element, it.element?.color ?: SOFT) }
     }
 
     fun reload() {
@@ -119,6 +123,7 @@ class PortalView(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         main.removeCallbacks(liftOnHold)
+        main.removeCallbacks(nextFrame)
     }
 
     // region Portal
@@ -132,6 +137,7 @@ class PortalView(
         val replaces = placed[slot] != null
         take(slot)
         placed[slot] = figure
+        arrivals[slot] = System.nanoTime()
         // A game has to notice that the old figure is gone before the new one arrives.
         val load = {
             if (placed[slot] === figure && !backend.load(figure.path, slot)) {
@@ -161,6 +167,11 @@ class PortalView(
             return
         }
         put(figure)
+    }
+
+    private fun showHint() {
+        hintUntil = System.currentTimeMillis() + HINT_MILLIS
+        invalidate()
     }
 
     private fun toggleFavorite(figure: PortalFigure) {
@@ -211,10 +222,12 @@ class PortalView(
 
     override fun onDraw(canvas: Canvas) {
         targets.clear()
-        canvas.drawColor(GROUND)
+        canvas.drawColor(0xFF0B161D.toInt())
+        followPortal()
         canvas.save()
         canvas.translate(offsetX, offsetY)
         canvas.scale(viewScale, viewScale)
+        stage.drawGround(canvas, WIDTH, HEIGHT)
         drawPortal(canvas)
         drawTopButtons(canvas)
         drawBottomButtons(canvas)
@@ -223,92 +236,191 @@ class PortalView(
         drawDrag(canvas)
         canvas.restore()
         advanceScroll()
+        main.removeCallbacks(nextFrame)
+        if (stage.isStill) {
+            val hintLeft = hintUntil - System.currentTimeMillis()
+            if (hintLeft > 0) main.postDelayed(nextFrame, hintLeft)
+            return
+        }
+        val isBusy = stage.isBusy || drag != null || placed.indices.any { sinceArrival(it) < 1f }
+        // The whirlpool is slow, and the game needs the time more.
+        if (isBusy) postInvalidateOnAnimation() else main.postDelayed(nextFrame, CALM_FRAME_MILLIS)
     }
 
-    private fun drawPortal(canvas: Canvas) {
-        val main = placed[0] ?: placed[1]
-        val dragged = drag?.takeIf { it.fromSlot == null }?.figure
-        val glow = when {
-            dragged != null -> dragged.element?.color ?: SOFT
-            main != null -> main.element?.color ?: SOFT
-            else -> 0xFF5F8594.toInt()
-        }
-        disc(canvas, CENTER_X, CENTER_Y, 206f, HALO)
-        fill.color = 0xFF6D7F83.toInt()
-        canvas.drawPath(rim, fill)
-        fill.color = 0xFF4D5F65.toInt()
-        canvas.drawPath(innerRim, fill)
-        disc(canvas, CENTER_X, CENTER_Y, 140f, glow)
-        disc(canvas, CENTER_X, CENTER_Y, 131f, DEEP)
-        dots.color = glow
-        canvas.drawCircle(CENTER_X, CENTER_Y, 118f, dots)
+    /** Tells the stage when another figure stands on the portal than it shows. */
+    private fun followPortal() {
+        stage.isStill = !ValueAnimator.areAnimatorsEnabled()
+        stage.advance()
+        val present = placed[0] to placed[1]
+        if (present.first === shown.first && present.second === shown.second) return
+        gone = shown
+        shown = present
+        val figure = present.first ?: present.second
+        if (figure == null) stage.leave() else stage.enter(figure.element, figure.element?.color ?: SOFT)
+    }
 
-        val top = placed[0]
-        val bottom = placed[1]
+    private fun sinceArrival(slot: Int) = (System.nanoTime() - arrivals[slot]) / 1e9f
+
+    private fun drawPortal(canvas: Canvas) {
+        val dragged = drag?.takeIf { it.fromSlot == null }?.figure
+        stage.drawPortal(canvas, dragged?.let { it.element?.color ?: SOFT })
+
+        val left = stage.sinceLeaving
+        if (left < PortalStage.LEAVE_SECONDS) {
+            val way = PortalStage.step(left, 0f, PortalStage.LEAVE_SECONDS)
+            drawMain(canvas, gone, 1 - way * 0.95f, 1 - way * 0.4f, -way * 20)
+        }
+        val (top, bottom) = shown
         val isSwapper = top?.kind == PortalKind.TOP || bottom != null
-        if (isSwapper) {
-            top?.let { drawPlaced(canvas, it, 0, CENTER_X, CENTER_Y, 82f, half = 1) }
-            bottom?.let { drawPlaced(canvas, it, 1, CENTER_X, CENTER_Y, 82f, half = 2) }
-            if (top == null) label(canvas, "Choose a top half", CENTER_X, CENTER_Y - 34, 17f, PALE)
-            if (bottom == null) label(canvas, "Choose a bottom half", CENTER_X, CENTER_Y + 44, 17f, PALE)
-        } else if (top != null) {
-            drawPlaced(canvas, top, 0, CENTER_X, CENTER_Y, 90f)
+        val since = stage.sinceEntry
+        if (top != null || bottom != null) {
+            if (since > 0.16f) {
+                val way = PortalStage.step(since, 0.16f, 0.62f)
+                val sway = if (stage.isStill) 0f else sin((since - 0.9f) * 1.8f) * 3 * PortalStage.step(since, 0.9f, 1.6f)
+                drawMain(
+                    canvas, shown, 2.1f - 1.1f * PortalStage.overshoot(way), PortalStage.step(since, 0.16f, 0.3f),
+                    -150 * (1 - PortalStage.easeOut(way)) + sway,
+                )
+            }
+            val touch = RectF(CENTER_X - 84, CENTER_Y - 84, CENTER_X + 84, CENTER_Y + 84)
+            if (isSwapper) {
+                top?.let { targets += Target(RectF(touch.left, touch.top, touch.right, CENTER_Y), it, 0) }
+                bottom?.let { targets += Target(RectF(touch.left, CENTER_Y, touch.right, touch.bottom), it, 1) }
+            } else {
+                targets += Target(touch, top, 0)
+            }
         } else if (!backend.isPortalEmulated()) {
+            disc(canvas, CENTER_X, CENTER_Y, 128f, 0xE60C1A21.toInt())
             label(canvas, "The portal is off", CENTER_X, CENTER_Y - 26, 21f, INK, heavy)
             label(canvas, "Turn on Emulate Skylander", CENTER_X, CENTER_Y + 4, 15f, PALE)
             label(canvas, "Portal in Settings, then", CENTER_X, CENTER_Y + 25, 15f, PALE)
             label(canvas, "restart the game", CENTER_X, CENTER_Y + 46, 15f, PALE)
-        } else {
-            val hint = if (dragged != null) "Drop here" else "Drag a figure here"
-            label(canvas, hint, CENTER_X, CENTER_Y + 8, 21f, if (dragged != null) INK else FAINT, heavy)
         }
-        placed[2]?.let { drawPlaced(canvas, it, 2, CENTER_X - 116, CENTER_Y + 116, 42f) }
-        placed[3]?.let { drawPlaced(canvas, it, 3, CENTER_X + 116, CENTER_Y + 116, 42f) }
+        stage.drawFront(canvas)
+        drawBeside(canvas, 2, CENTER_X - 116)
+        drawBeside(canvas, 3, CENTER_X + 116)
 
         val name = when {
             !isSwapper -> top?.name
             top == null || bottom == null -> null
             top.name == bottom.name -> top.name
             else -> "${top.name} + ${bottom.name}"
-        } ?: return
-        text.typeface = heavy
-        text.textSize = 18f
-        val shown = shorten(name, 300f)
-        val half = text.measureText(shown) / 2 + 16
-        box(canvas, CENTER_X - half, 78f, CENTER_X + half, 112f, 12f, INK)
-        label(canvas, shown, CENTER_X, 101f, 18f, GROUND, heavy)
+        }
+        val color = (top ?: bottom)?.element?.color ?: SOFT
+        when {
+            System.currentTimeMillis() < hintUntil -> plate(canvas, "Drag it onto the portal", 91f, 16f, YELLOW, 1f)
+            name != null -> {
+                val way = PortalStage.step(since, 0.55f, 0.85f)
+                if (way > 0) plate(canvas, name, 95f, 21f, color, PortalStage.overshoot(way))
+            }
+            dragged != null && shown.first == null && shown.second == null -> plate(canvas, "Drop here", 91f, 16f, dragged.element?.color ?: SOFT, 1f)
+            isSwapper -> plate(canvas, if (top == null) "Choose a top half" else "Choose a bottom half", 91f, 16f, SOFT, 1f)
+            else -> if (backend.isPortalEmulated()) plate(canvas, "Drag a figure here", 91f, 16f, 0xFFDFE8FB.toInt(), 1f)
+        }
     }
 
-    private fun drawPlaced(
-        canvas: Canvas, figure: PortalFigure, slot: Int, x: Float, y: Float, radius: Float, half: Int = 0,
+    /** The figure in the middle, or the two halves of a swapper. */
+    private fun drawMain(
+        canvas: Canvas, figures: Pair<PortalFigure?, PortalFigure?>, size: Float, alpha: Float, shift: Float,
     ) {
-        val alpha = if (drag?.fromSlot == slot) 0.3f else 1f
-        val gap = if (half == 0) 0f else 2f
-        val top = if (half == 2) y + gap else y - radius
-        val bottom = if (half == 1) y - gap else y + radius
+        val (top, bottom) = figures
+        if (top == null && bottom == null) return
         canvas.save()
-        canvas.clipRect(x - radius, top, x + radius, bottom)
-        drawFigure(canvas, figure, x, y, radius, alpha)
+        canvas.translate(CENTER_X, CENTER_Y + shift)
+        canvas.scale(size, size)
+        disc(canvas, 0f, 5f, 86f, faded(0x80000000.toInt(), alpha))
+        if (top?.kind == PortalKind.TOP || bottom != null) {
+            disc(canvas, 0f, 0f, 84f, faded(DEEP, alpha))
+            top?.let { drawHalf(canvas, it, 0, alpha, -84f, -2f) }
+            bottom?.let { drawHalf(canvas, it, 1, alpha, 2f, 84f) }
+        } else if (top != null) {
+            drawFigure(canvas, top, 0f, 0f, 84f, if (drag?.fromSlot == 0) alpha * 0.3f else alpha)
+        }
         canvas.restore()
-        targets += Target(RectF(x - radius, top, x + radius, bottom), figure, slot)
+    }
+
+    private fun drawHalf(canvas: Canvas, figure: PortalFigure, slot: Int, alpha: Float, from: Float, to: Float) {
+        canvas.save()
+        canvas.clipRect(-84f, from, 84f, to)
+        drawFigure(canvas, figure, 0f, 0f, 84f, if (drag?.fromSlot == slot) alpha * 0.3f else alpha)
+        canvas.restore()
+    }
+
+    /** A magic item, trap or vehicle. */
+    private fun drawBeside(canvas: Canvas, slot: Int, x: Float) {
+        val figure = placed[slot] ?: return
+        val y = CENTER_Y + 116
+        val size = if (stage.isStill) 1f else PortalStage.overshoot(PortalStage.step(sinceArrival(slot), 0f, 0.35f))
+        val alpha = if (drag?.fromSlot == slot) 0.3f else 1f
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(size.coerceAtLeast(0.01f), size.coerceAtLeast(0.01f))
+        disc(canvas, 0f, 3f, 45f, faded(0xFF081117.toInt(), alpha))
+        drawFigure(canvas, figure, 0f, 0f, 42f, alpha)
+        canvas.restore()
+        targets += Target(RectF(x - 42, y - 42, x + 42, y + 42), figure, slot)
+    }
+
+    private fun plate(canvas: Canvas, value: String, y: Float, textSize: Float, color: Int, size: Float) {
+        text.typeface = heavy
+        text.textSize = textSize
+        val shown = shorten(value, 270f)
+        val reach = textSize * 0.95f
+        val half = text.measureText(shown) / 2 + textSize * 1.25f
+        circle.reset()
+        circle.moveTo(-half, 0f)
+        circle.lineTo(-half + reach * 0.7f, -reach)
+        circle.lineTo(half - reach * 0.7f, -reach)
+        circle.lineTo(half, 0f)
+        circle.lineTo(half - reach * 0.7f, reach)
+        circle.lineTo(-half + reach * 0.7f, reach)
+        circle.close()
+        canvas.save()
+        canvas.translate(CENTER_X, y)
+        canvas.scale(size, size)
+        fill.color = 0xFF0D1B23.toInt()
+        canvas.drawPath(circle, fill)
+        line.color = color
+        line.strokeWidth = 3f
+        canvas.drawPath(circle, line)
+        label(canvas, shown, 0f, textSize * 0.36f, textSize, INK, heavy)
+        canvas.restore()
     }
 
     /** The picture of a figure in a circle, or its element's symbol with a ring when there is none. */
     private fun drawFigure(canvas: Canvas, figure: PortalFigure, x: Float, y: Float, radius: Float, alpha: Float) {
-        val bitmap = icons.figure(figure)
-        if (bitmap != null) {
-            drawBitmap(canvas, bitmap, x, y, radius, alpha)
+        val found = icons.figure(figure)
+        if (found != null && found.isIcon) {
+            drawBitmap(canvas, found.bitmap, x, y, radius, alpha)
             return
         }
         val color = figure.element?.color ?: SOFT
         disc(canvas, x, y, radius, faded(color, alpha))
-        disc(canvas, x, y, radius * 0.9f, GROUND)
+        disc(canvas, x, y, radius * 0.9f, faded(GROUND, alpha))
+        if (found != null) {
+            drawWhole(canvas, found.bitmap, x, y, radius * 0.88f, alpha)
+            return
+        }
         val symbol = figure.element?.let(icons::element)
         if (symbol != null) {
             drawBitmap(canvas, symbol, x, y, radius * 0.68f, alpha)
         } else {
-            shape(canvas, PortalShapes.of(figure.element), x, y, radius * 1.05f, faded(color, alpha))
+            shape(canvas, PortalShapes.of(figure), x, y, radius * 1.05f, faded(color, alpha))
         }
+    }
+
+    /** Shows all of a picture that is not round, as large as the circle allows. */
+    private fun drawWhole(canvas: Canvas, bitmap: Bitmap, x: Float, y: Float, radius: Float, alpha: Float) {
+        canvas.save()
+        circle.reset()
+        circle.addCircle(x, y, radius, Path.Direction.CW)
+        canvas.clipPath(circle)
+        val factor = radius * 1.75f / max(bitmap.width, bitmap.height)
+        val w = bitmap.width * factor / 2
+        val h = bitmap.height * factor / 2
+        picture.alpha = (alpha * 255).toInt()
+        canvas.drawBitmap(bitmap, null, RectF(x - w, y - h, x + w, y + h), picture)
+        canvas.restore()
     }
 
     private fun drawBitmap(canvas: Canvas, bitmap: Bitmap, x: Float, y: Float, radius: Float, alpha: Float) {
@@ -360,7 +472,8 @@ class PortalView(
     }
 
     private fun drawPanel(canvas: Canvas) {
-        box(canvas, 374f, 10f, 610f, 530f, 28f, PANEL)
+        box(canvas, 374f, 10f, 610f, 530f, 28f, 0xFF3A6070.toInt())
+        slope(canvas, 376f, 12f, 608f, 528f, 26f, 0xFF21414F.toInt(), 0xFF142A35.toInt())
         var top = 20f
         when (panel) {
             Panel.FIGURES -> {
@@ -489,7 +602,8 @@ class PortalView(
             }
             val bounds = RectF(x - 35, maxOf(y, top), x + 35, min(y + ROW, bottom))
             if (bounds.height() > 0) {
-                targets += Target(bounds, figure, inList = true) { choose(figure) }
+                // Only a drag puts a figure on the portal, so that a wrong press does nothing.
+                targets += Target(bounds, figure, inList = true) { showHint() }
             }
         }
         canvas.restore()
@@ -527,12 +641,33 @@ class PortalView(
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, fill)
     }
 
+    /** A box that goes from one colour at the top to another at the bottom. */
+    private fun slope(
+        canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float, from: Int, to: Int,
+    ) {
+        val height = bottom - top
+        fill.color = INK
+        fill.shader = shades.getOrPut(from.toLong() shl 32 or height.toRawBits().toLong()) {
+            LinearGradient(0f, 0f, 0f, height, from, to, Shader.TileMode.CLAMP)
+        }
+        canvas.save()
+        canvas.translate(0f, top)
+        canvas.drawRoundRect(left, 0f, right, height, radius, radius, fill)
+        canvas.restore()
+        fill.shader = null
+    }
+
     private fun button(
         canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, color: Int, edge: Int,
         radius: Float = 16f, onTap: () -> Unit,
     ) {
+        box(canvas, left, top + 3, right, bottom + 3, radius, 0xFF081117.toInt())
         box(canvas, left, top, right, bottom, radius, edge)
-        box(canvas, left + 2, top + 2, right - 2, bottom - 2, radius - 2, color)
+        when (color) {
+            BUTTON -> slope(canvas, left + 2, top + 2, right - 2, bottom - 2, radius - 2, 0xFF2B5263.toInt(), 0xFF183340.toInt())
+            GROUND -> slope(canvas, left + 2, top + 2, right - 2, bottom - 2, radius - 2, 0xFF172F3B.toInt(), 0xFF0D1B23.toInt())
+            else -> box(canvas, left + 2, top + 2, right - 2, bottom - 2, radius - 2, color)
+        }
         targets += Target(RectF(left, top, right, bottom), onTap = onTap)
     }
 
@@ -587,19 +722,6 @@ class PortalView(
 
     private fun faded(color: Int, alpha: Float) =
         ((color ushr 24) * alpha).toInt() shl 24 or (color and 0xFFFFFF)
-
-    private fun wavyRim(radius: Float, depth: Float): Path {
-        val path = Path()
-        for (step in 0..180) {
-            val angle = step / 180.0 * PI * 2
-            val reach = radius + depth * sin(13 * angle) + depth / 2 * sin(8 * angle + 1)
-            val x = (CENTER_X + reach * cos(angle)).toFloat()
-            val y = (CENTER_Y + reach * sin(angle)).toFloat()
-            if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return path
-    }
 
     // endregion
     // region Touch
@@ -735,14 +857,14 @@ class PortalView(
         const val SLOP = 8f
         const val HOLD_MILLIS = 350L
         const val REPLACE_MILLIS = 500L
+        const val HINT_MILLIS = 1600L
+        const val CALM_FRAME_MILLIS = 33L
         val STAR = RectF(296f, 10f, 358f, 68f)
 
         const val GROUND = 0xFF10212A.toInt()
         const val DEEP = 0xFF0C1A21.toInt()
-        const val HALO = 0xFF17303B.toInt()
-        const val PANEL = 0xFF1B3541.toInt()
         const val BUTTON = 0xFF1D3A47.toInt()
-        const val EDGE = 0xFF35596A.toInt()
+        const val EDGE = 0xFF4A7486.toInt()
         const val INK = 0xFFF2F7F5.toInt()
         const val PALE = 0xFFC9DADD.toInt()
         const val SOFT = 0xFFC9DADD.toInt()

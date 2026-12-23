@@ -105,6 +105,17 @@ object PortalCatalog {
         "Eye Small" to "Eye-Small",
     )
 
+    /** Other names that the wiki may use for an item. */
+    private val otherNames = mapOf(
+        203 to listOf("Ghost Swords"),
+        204 to listOf("Time Twister Hourglass", "Time Twister"),
+        205 to listOf("Sky-Iron Shield"),
+        207 to listOf("Sparx Dragonfly", "Sparx"),
+        300 to listOf("Dragon's Peak"),
+        3300 to listOf("Sheep Wreck Islands"),
+        3303 to listOf("Arkeyan Crossbow (Battle Piece)"),
+    )
+
     fun elementOf(id: Int): PortalElement? = when (elements[id] ?: UNKNOWN) {
         'm' -> PortalElement.MAGIC
         't' -> PortalElement.TECH
@@ -169,7 +180,7 @@ object PortalCatalog {
             path = path,
             fileName = fileName,
             name = shown,
-            iconNames = listOfNotNull(fileName, shown, withoutSeries, character).distinct(),
+            iconNames = (listOfNotNull(fileName, shown, withoutSeries, character) + otherNames[id].orEmpty()).distinct(),
             id = id,
             variant = variant,
             kind = kindOf(id),
