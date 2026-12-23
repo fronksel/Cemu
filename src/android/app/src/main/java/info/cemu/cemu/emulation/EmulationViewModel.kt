@@ -41,6 +41,8 @@ data class SideMenuState(
     val areScreensSwapped: Boolean = false,
     val isExternalScreenRotatedLeft: Boolean = false,
     val isInputOverlayVisible: Boolean = false,
+    val isPortalVisible: Boolean = false,
+    val isPortalCollapsed: Boolean = false,
 )
 
 class ConditionFlags(

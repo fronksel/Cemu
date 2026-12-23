@@ -83,8 +83,14 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            resValue("string", "app_label", "Cemu")
         }
         release {
+            // Lets a build of a fork be installed next to the original app.
+            System.getenv("CEMU_APPLICATION_ID_SUFFIX")?.takeIf { it.isNotBlank() }?.let {
+                applicationIdSuffix = it
+                resValue("string", "app_label", "Cemu Portal")
+            } ?: resValue("string", "app_label", "Cemu")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -140,6 +146,7 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+        resValues = true
     }
 }
 

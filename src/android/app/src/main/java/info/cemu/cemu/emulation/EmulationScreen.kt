@@ -65,6 +65,7 @@ import info.cemu.cemu.R
 import info.cemu.cemu.common.android.display.DisplayUtils
 import info.cemu.cemu.common.settings.GamePadPosition
 import info.cemu.cemu.common.settings.HotkeyAction
+import info.cemu.cemu.common.storage.CemuDataStorage
 import info.cemu.cemu.common.ui.extensions.showMessage
 import info.cemu.cemu.common.ui.localization.tr
 import info.cemu.cemu.emulation.emulatedusbdevices.EmulatedUSBDevicesDialog
@@ -74,6 +75,8 @@ import info.cemu.cemu.emulation.inputoverlay.InputOverlaySurfaceView
 import info.cemu.cemu.emulation.inputoverlay.InputOverlaySurfaceView.InputMode.DEFAULT
 import info.cemu.cemu.emulation.inputoverlay.InputOverlaySurfaceView.InputMode.EDIT_POSITION
 import info.cemu.cemu.emulation.inputoverlay.InputOverlaySurfaceView.InputMode.EDIT_SIZE
+import info.cemu.cemu.emulation.portal.PortalPreferences
+import info.cemu.cemu.emulation.portal.PortalPresentation
 import info.cemu.cemu.nativeinterface.NativeEmulation
 import kotlinx.coroutines.launch
 
@@ -100,6 +103,14 @@ fun EmulationScreen(
     val sideMenuState by viewModel.sideMenuState.collectAsState()
     val isInputOverlayVisible by viewModel.isInputOverlayVisible.collectAsState()
     val inputOverlaySettings by viewModel.inputOverlaySettings.collectAsState()
+    val context = LocalContext.current
+    val portalPreferences = remember(context) { PortalPreferences(context) }
+
+    LaunchedEffect(gamePath) {
+        if (portalPreferences.wasOpen(gamePath)) {
+            viewModel.updateSideMenuState(viewModel.sideMenuState.value.copy(isPortalVisible = true))
+        }
+    }
 
 
     fun closeDrawer() {
@@ -164,6 +175,9 @@ fun EmulationScreen(
                     EmulationSideMenuContent(
                         sideMenuState = sideMenuState,
                         updateState = {
+                            if (it.isPortalVisible != sideMenuState.isPortalVisible) {
+                                portalPreferences.setOpen(gamePath, it.isPortalVisible)
+                            }
                             viewModel.updateSideMenuState(it)
                             setMotionSensorEnabled(it.isMotionEnabled)
                             NativeEmulation.setReplaceTVWithPadView(it.isTVReplacedWithPad)
@@ -340,6 +354,14 @@ private fun EmulationSideMenuContent(
         enabled = sideMenuState.isPadOnExternalDisplay,
     )
 
+    CheckboxItem(
+        label = tr("Skylanders portal"),
+        checked = sideMenuState.isPortalVisible,
+        onCheckedChange = {
+            updateState(sideMenuState.copy(isPortalVisible = it, isPortalCollapsed = false))
+        },
+    )
+
     TextButtonItem(
         label = tr("Emulated USB Devices"),
         onClick = onShowEmulatedUSBDevices,
@@ -481,6 +503,50 @@ private fun EmulationSurfaces(
         padPresentation.show()
 
         onDispose { padPresentation.dismiss() }
+    }
+
+    // Comes after the GamePad's window, and is made anew with it, so that it stays on top.
+    var portalPresentation by remember { mutableStateOf<PortalPresentation?>(null) }
+    val usePortal = sideMenuState.isPortalVisible && isEmulationInitialized && padDisplay != null
+    DisposableEffect(
+        activity, padDisplay, usePadPresentation, sideMenuState.isExternalScreenRotatedLeft, usePortal
+    ) {
+        if (activity == null || padDisplay == null || !usePortal) {
+            return@DisposableEffect onDispose {}
+        }
+
+        val presentation = PortalPresentation(
+            context = activity,
+            display = padDisplay,
+            dataRoot = CemuDataStorage.getActiveRoot()
+                ?: CemuDataStorage.legacyDefaultRoot(activity),
+            isCollapsed = viewModel.sideMenuState.value.isPortalCollapsed,
+            onCollapsedChange = { isCollapsed ->
+                val state = viewModel.sideMenuState.value
+                viewModel.updateSideMenuState(
+                    if (isCollapsed) {
+                        state.copy(
+                            isPortalCollapsed = true,
+                            isPadVisible = true,
+                            isPadOnExternalDisplay = true,
+                        )
+                    } else {
+                        state.copy(isPortalCollapsed = false)
+                    }
+                )
+            },
+        )
+        presentation.show()
+        portalPresentation = presentation
+
+        onDispose {
+            portalPresentation = null
+            presentation.dismiss()
+        }
+    }
+
+    LaunchedEffect(portalPresentation, sideMenuState.isPortalCollapsed) {
+        portalPresentation?.setCollapsed(sideMenuState.isPortalCollapsed)
     }
 
     LinearLayout(currentGamePadPosition) { itemModifier ->
