@@ -30,7 +30,10 @@ enum class PortalKind(val slot: Int) {
     BOTTOM(1),
     ITEM(2),
     TRAP(3),
-    VEHICLE(3),
+    VEHICLE(3);
+
+    /** A Skylander, and not something from the Magic Items panel. */
+    val isCharacter get() = this == FIGURE || this == TOP || this == BOTTOM
 }
 
 const val PORTAL_SLOT_COUNT = 4

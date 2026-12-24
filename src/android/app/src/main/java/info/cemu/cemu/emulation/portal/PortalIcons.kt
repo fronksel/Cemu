@@ -51,28 +51,35 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     fun figure(figure: PortalFigure, isLarge: Boolean = false): PortalPicture? {
         val key = "${figure.fileName}/${figure.name}"
         // The small one is there at once, and stands in until the large one is ready.
-        val small = get(pictures, key, SMALL_PIXELS) { findFigure(figure) }
+        val small = get(pictures, key, SMALL_PIXELS) { findFigure(figure, SMALL_PIXELS) }
         if (!isLarge || small == null) return small
-        return get(largePictures, key, LARGE_PIXELS) { findFigure(figure) } ?: small
+        return get(largePictures, key, LARGE_PIXELS) { findFigure(figure, LARGE_PIXELS) } ?: small
     }
 
     fun element(element: PortalElement): PortalPicture? = get(pictures, "element/${element.name}", SMALL_PIXELS) {
-        findOwn(element.label) ?: decode(downloaded(element.wikiFile))
+        (findOwn(element.label) ?: decode(downloaded(element.wikiFile)))?.let { PortalFraming.fill(it, SMALL_PIXELS) }
     }
 
-    private fun findFigure(figure: PortalFigure): Bitmap? =
-        figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
+    private fun findFigure(figure: PortalFigure, size: Int): PortalPicture? {
+        val icon = figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
             ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + ICON)) }
-            ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) }
+        val source = icon ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) } ?: return null
+        return when {
+            // The wiki has round icons of the figures, but all kinds of pictures of the rest.
+            !figure.kind.isCharacter -> PortalFraming.round(source, size)
+            icon != null -> PortalFraming.fill(source, size)
+            else -> PortalFraming.whole(source, size)
+        }
+    }
 
     /** Reads and cuts a picture on another thread, so that the screen keeps moving. */
-    private fun get(store: MutableMap<String, PortalPicture?>, key: String, size: Int, find: () -> Bitmap?): PortalPicture? {
+    private fun get(store: MutableMap<String, PortalPicture?>, key: String, size: Int, find: () -> PortalPicture?): PortalPicture? {
         if (key in store) return store[key]
         val job = "$size/$key"
         if (isClosed || !loading.add(job)) return null
         val asked = generation
         loader.execute {
-            val picture = if (isClosed) null else find()?.let { PortalFraming.round(it, size) }
+            val picture = if (isClosed) null else find()
             main.post {
                 loading -= job
                 if (isClosed) return@post

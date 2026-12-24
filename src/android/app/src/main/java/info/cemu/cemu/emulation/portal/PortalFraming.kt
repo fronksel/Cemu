@@ -24,8 +24,19 @@ object PortalFraming {
     private const val SAMPLE = 96
     private const val TOLERANCE = 34
 
-    fun round(source: Bitmap, size: Int): PortalPicture {
-        val frame = find(source)
+    fun round(source: Bitmap, size: Int) = cutOut(source, size, find(source))
+
+    /** The middle of an icon that is made for a circle. */
+    fun fill(source: Bitmap, size: Int) = cutOut(
+        source, size, Frame(source.width / 2f, source.height / 2f, min(source.width, source.height) / 2f, 0, true),
+    )
+
+    /** All of a picture. */
+    fun whole(source: Bitmap, size: Int) = cutOut(
+        source, size, Frame(source.width / 2f, source.height / 2f, max(source.width, source.height) / 1.75f, 0, false),
+    )
+
+    private fun cutOut(source: Bitmap, size: Int, frame: Frame): PortalPicture {
         val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         canvas.drawColor(frame.background)
