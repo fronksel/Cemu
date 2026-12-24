@@ -42,7 +42,7 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     private val stones: List<Stone>
     private val stars: List<Star>
     private val parts = ArrayList<Part>()
-    private val runes = RUNES.map { PortalShapes.parse(it) }
+    private var runes: List<Bitmap> = emptyList()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -58,13 +58,14 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     private val whiteDish = glow(DISH, 0.07f to WHITE, 0.72f to 0xFFF7FAFF.toInt(), 1f to 0xFFE6EEFA.toInt())
     private val whiteHeart = glow(36f, 0f to WHITE, 1f to 0x00FFFFFF)
     private val shade = glow(DISH, 0.8f to 0x000D1A21, 1f to 0x470D1A21)
+    private var groundPicture: Bitmap? = null
     private var halo = whiteHalo
     private var dish = whiteDish
     private var runeGlow = whiteHeart
     private var beam = beamOf(WHITE)
 
     private val ring by lazy { drawRing() }
-    private val darkWhirl by lazy { drawWhirl(0xFFCFDCF0.toInt(), 0xFFDDE7F6.toInt()) }
+    private val darkWhirl by lazy { drawWhirl(0xFFCFDCF0.toInt(), 0xFFDDE7F6.toInt(), whiteDish) }
     private val lightWhirl by lazy { drawWhirl(0x33FFFFFF, 0x24FFFFFF) }
 
     private class Stone(val angle: Float, val width: Float, val isBig: Boolean, val outer: Float, val inner: Float, val light: Float)
@@ -128,6 +129,7 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
             DISH, 0.14f to mix(color, WHITE, 0.25f), 0.67f to mix(color, NIGHT, 0.5f), 1f to mix(color, NIGHT, 0.74f),
         )
         runeGlow = glow(27f, 0f to color, 1f to (color and 0xFFFFFF))
+        runes = RUNES.map { drawRune(PortalShapes.parse(it)) }
         beam = beamOf(color)
     }
 
@@ -169,9 +171,9 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
 
     private fun burst() {
         val count = when (element) {
-            PortalElement.EARTH, PortalElement.TECH -> 26
-            PortalElement.LIGHT -> 30
-            else -> 44
+            PortalElement.EARTH, PortalElement.TECH -> 12
+            PortalElement.LIGHT -> 14
+            else -> 18
         }
         repeat(count) {
             val angle = random() * TURN
@@ -216,16 +218,10 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     private val level get() = if (hasFigure) easeOut(step(sinceEntry, 0f, 0.4f)) else 1 - step(sinceLeaving, 0f, 0.4f)
 
     fun drawGround(canvas: Canvas, width: Float, height: Float) {
-        canvas.save()
-        canvas.translate(centerX, centerY)
-        paint(ground, 1f)
-        canvas.drawRect(-centerX, -centerY, width - centerX, height - centerY, fill)
-        canvas.restore()
-        plain(0xFFD5ECF2.toInt())
-        for (star in stars) {
-            fill.alpha = (255 * (0.25f + 0.3f * sin(time * 1.5f + star.phase)).coerceAtLeast(0f)).toInt()
-            canvas.drawCircle(star.x, star.y, star.size, fill)
-        }
+        val bitmap = groundPicture ?: paintGround(width, height).also { groundPicture = it }
+        area.set(0f, 0f, width, height)
+        picture.alpha = 255
+        canvas.drawBitmap(bitmap, null, area, picture)
     }
 
     /** What lies under the figure. [invite] is the colour to show around an empty portal while a figure is dragged. */
@@ -234,30 +230,24 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
         val flash = flash
         val beat = sin(time * 1.6f)
         canvas.save()
-        canvas.translate(centerX + sin(time * 90) * 3 * flash, centerY + cos(time * 77) * 3 * flash)
+        canvas.translate(centerX + sin(time * 90) * 1.5f * flash, centerY + cos(time * 77) * 1.5f * flash)
 
         paint(whiteHalo, (0.34f + 0.08f * beat) * (1 - level))
         canvas.drawCircle(0f, 0f, 215f, fill)
-        paint(halo, (0.35f + 0.08f * sin(time * 2.4f)) * level + flash * 0.5f)
+        paint(halo, (0.35f + 0.08f * sin(time * 2.4f)) * level + flash * 0.3f)
         canvas.drawCircle(0f, 0f, 230f, fill)
 
-        val turned = (time * 0.55 / PI * 180 % 360).toFloat()
-        paint(whiteDish, 1f)
-        canvas.drawCircle(0f, 0f, DISH, fill)
-        if (level < 1) drawTurned(canvas, darkWhirl, turned, 1 - level)
+        if (level < 1) drawTurned(canvas, darkWhirl, (time * SPIN / PI * 180 % 360).toFloat(), 1f)
         if (level > 0) {
             paint(dish, level)
             canvas.drawCircle(0f, 0f, DISH, fill)
-            // Three fifths of the speed. Taken from the time, or it would jump each time the angle starts again.
-            drawTurned(canvas, lightWhirl, (time * 0.33 / PI * 180 % 360).toFloat(), 0.8f * level)
+            drawTurned(canvas, lightWhirl, (time * SPIN * 0.6 / PI * 180 % 360).toFloat(), 0.8f * level)
         }
         drawFlecks(canvas, level)
         if (level < 1) {
             paint(whiteHeart, 1 - level)
             canvas.drawCircle(0f, 0f, 36f, fill)
         }
-        paint(shade, 1f)
-        canvas.drawCircle(0f, 0f, DISH, fill)
 
         area.set(-RING, -RING, RING, RING)
         picture.alpha = 255
@@ -287,18 +277,15 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
 
     /** Streaks of light that are pulled along the arms to the middle. */
     private fun drawFlecks(canvas: Canvas, level: Float) {
-        for (index in 0 until 12) {
+        for (index in 0 until 6) {
             val way = (time * (0.1f + index % 5 * 0.018f) + index * 0.618f) % 1f
             val radius = 118 * (1 - way).pow(1.5f) + 5
-            val angle = index * 2.4f + 1.75f * ln(radius / 6) + (time * 0.55 % (PI * 2)).toFloat()
+            val angle = index * 2.4f + 1.75f * ln(radius / 6) + (time * SPIN % (PI * 2)).toFloat()
             stroke(mix(0xFFA9C0E4.toInt(), WHITE, level), sin(way * PI.toFloat()) * (0.8f - 0.3f * level), 1.6f + radius * 0.018f)
-            path.reset()
-            path.moveTo(cos(angle) * radius, sin(angle) * radius)
-            path.quadTo(
-                cos(angle + 0.11f) * radius * 1.07f, sin(angle + 0.11f) * radius * 1.07f,
-                cos(angle + 0.22f) * radius * 1.13f, sin(angle + 0.22f) * radius * 1.13f,
-            )
-            canvas.drawPath(path, line)
+            val x = cos(angle + 0.11f) * radius * 1.07f
+            val y = sin(angle + 0.11f) * radius * 1.07f
+            canvas.drawLine(cos(angle) * radius, sin(angle) * radius, x, y, line)
+            canvas.drawLine(x, y, cos(angle + 0.22f) * radius * 1.13f, sin(angle + 0.22f) * radius * 1.13f, line)
         }
     }
 
@@ -310,16 +297,10 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
             val angle = index * TURN / runes.size + turn
             canvas.save()
             canvas.translate(cos(angle) * 107, sin(angle) * 107)
-            paint(runeGlow, lit * (0.78f + 0.2f * sin(time * 2 + index)))
-            canvas.drawCircle(0f, 0f, 27f, fill)
             canvas.rotate(angle * 180 / PI.toFloat() + 90)
-            canvas.scale(1.4f, 1.4f)
-            canvas.translate(0f, 1.6f)
-            plain(0xFF000000.toInt(), 0.6f * lit)
-            canvas.drawPath(rune, fill)
-            canvas.translate(0f, -1.6f)
-            plain(WHITE, lit)
-            canvas.drawPath(rune, fill)
+            area.set(-RUNE, -RUNE, RUNE, RUNE)
+            picture.alpha = (255 * lit * (0.9f + 0.1f * sin(time * 2 + index))).toInt()
+            canvas.drawBitmap(rune, null, area, picture)
             canvas.restore()
         }
     }
@@ -329,14 +310,14 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
         if (t > 0.15f && t < 1.05f) {
             canvas.save()
             canvas.scale(96 * sin(PI.toFloat() * step(t, 0.15f, 1.05f)) + 0.1f, 1f)
-            paint(beam, 1f)
+            paint(beam, 0.7f)
             canvas.drawRect(-1f, -centerY, 1f, 0f, fill)
             canvas.restore()
         }
         if (t > LANDING && t < 1.2f) {
             for (index in 0..1) {
                 val way = easeOut(step(t, LANDING + index * 0.12f, 1.05f + index * 0.12f))
-                stroke(if (index == 0) color else WHITE, 1 - way, 10 * (1 - way) + 1)
+                stroke(if (index == 0) color else WHITE, 1 - way, 6 * (1 - way) + 1)
                 canvas.drawCircle(0f, 0f, 70 + way * 130, line)
             }
         }
@@ -346,8 +327,8 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     fun drawFront(canvas: Canvas) {
         for (part in parts) draw(canvas, part)
         if (!hasFigure || isStill || sinceEntry < 1) return
-        for (index in 0 until 9) {
-            val way = (time * 0.22f + index / 9f) % 1f
+        for (index in 0 until 5) {
+            val way = (time * 0.22f + index / 5f) % 1f
             val angle = index * 2.4f + time * 0.3f
             plain(color, sin(way * PI.toFloat()) * 0.8f)
             canvas.drawCircle(
@@ -450,11 +431,45 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     // endregion
     // region Drawn once
 
+    private fun paintGround(width: Float, height: Float): Bitmap {
+        val bitmap = Bitmap.createBitmap(width.toInt() * 2, height.toInt() * 2, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(2f, 2f)
+        canvas.translate(centerX, centerY)
+        paint(ground, 1f)
+        canvas.drawRect(-centerX, -centerY, width - centerX, height - centerY, fill)
+        for (star in stars) {
+            plain(0xFFD5ECF2.toInt(), 0.25f + 0.3f * star.phase / TURN)
+            canvas.drawCircle(star.x - centerX, star.y - centerY, star.size, fill)
+        }
+        return bitmap
+    }
+
+    /** A rune with its glow in the colour of the element. */
+    private fun drawRune(rune: Path): Bitmap {
+        val bitmap = Bitmap.createBitmap((RUNE * 4).toInt(), (RUNE * 4).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(2f, 2f)
+        canvas.translate(RUNE, RUNE)
+        paint(runeGlow, 0.9f)
+        canvas.drawCircle(0f, 0f, 27f, fill)
+        canvas.scale(1.4f, 1.4f)
+        canvas.translate(0f, 1.6f)
+        plain(0xFF000000.toInt(), 0.6f)
+        canvas.drawPath(rune, fill)
+        canvas.translate(0f, -1.6f)
+        plain(WHITE)
+        canvas.drawPath(rune, fill)
+        return bitmap
+    }
+
     private fun drawRing(): Bitmap {
         val bitmap = Bitmap.createBitmap((RING * 4).toInt(), (RING * 4).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(2f, 2f)
         canvas.translate(RING, RING)
+        paint(shade, 1f)
+        canvas.drawCircle(0f, 0f, DISH, fill)
         stroke(OUTLINE, 1f, 26f)
         canvas.drawCircle(0f, 1f, 149f, line)
         seed = 23
@@ -503,11 +518,15 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
     }
 
     /** Six smooth arms, each with a thin line beside it. */
-    private fun drawWhirl(arm: Int, thin: Int): Bitmap {
+    private fun drawWhirl(arm: Int, thin: Int, under: Shader? = null): Bitmap {
         val bitmap = Bitmap.createBitmap((DISH * 4).toInt(), (DISH * 4).toInt(), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.scale(2f, 2f)
         canvas.translate(DISH, DISH)
+        if (under != null) {
+            paint(under, 1f)
+            canvas.drawCircle(0f, 0f, DISH, fill)
+        }
         val shape = Path()
         for (index in 0 until 6) {
             fun add(radius: Int, turn: Float, isFirst: Boolean) {
@@ -576,8 +595,10 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
         const val LEAVE_SECONDS = 0.28f
         private const val LANDING = 0.34f
         private const val SETTLED = 9f
+        private const val SPIN = 0.42
         private const val DISH = 139f
         private const val RING = 182f
+        private const val RUNE = 28f
         private const val TURN = (PI * 2).toFloat()
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val NIGHT = 0xFF0A1024.toInt()

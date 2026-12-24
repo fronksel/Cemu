@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import java.io.File
 
 /**
@@ -66,7 +67,10 @@ class PortalPresentation(
             onShowGamePad = { onCollapsedChange(true) },
         )
         icons = pictures
-        setContentView(view)
+        setContentView(FrameLayout(context).apply {
+            addView(PortalStageView(context, view))
+            addView(view)
+        })
         window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         window?.setGravity(Gravity.FILL)
     }

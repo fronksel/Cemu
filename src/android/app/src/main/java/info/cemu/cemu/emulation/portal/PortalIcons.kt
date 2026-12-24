@@ -4,15 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
-
-/** [isIcon] is false for an ordinary picture, that has to be shown whole and in a frame. */
-class PortalPicture(val bitmap: Bitmap, val isIcon: Boolean)
 
 /**
  * Pictures of figures and elements, by name.
@@ -26,8 +24,15 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
-    private val bitmaps = HashMap<String, Bitmap?>()
+    private val loader = Executors.newSingleThreadExecutor()
     private val pictures = HashMap<String, PortalPicture?>()
+
+    /** Only the few figures on the portal are shown large. */
+    private val largePictures = object : LinkedHashMap<String, PortalPicture?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PortalPicture?>?) = size > 12
+    }
+    private val loading = HashSet<String>()
+    private var generation = 0
 
     @Volatile
     private var isClosed = false
@@ -42,17 +47,40 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         downloadFolder.mkdirs()
     }
 
-    fun figure(figure: PortalFigure): PortalPicture? =
-        pictures.getOrPut("${figure.fileName}/${figure.name}") {
-            val icon = figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
-                ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + ICON)) }
-            icon?.let { PortalPicture(it, true) }
-                ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) }
-                    ?.let { PortalPicture(it, false) }
-        }
+    /** Null while there is none, or not yet. */
+    fun figure(figure: PortalFigure, isLarge: Boolean = false): PortalPicture? {
+        val key = "${figure.fileName}/${figure.name}"
+        // The small one is there at once, and stands in until the large one is ready.
+        val small = get(pictures, key, SMALL_PIXELS) { findFigure(figure) }
+        if (!isLarge || small == null) return small
+        return get(largePictures, key, LARGE_PIXELS) { findFigure(figure) } ?: small
+    }
 
-    fun element(element: PortalElement): Bitmap? = bitmaps.getOrPut("element/${element.name}") {
+    fun element(element: PortalElement): PortalPicture? = get(pictures, "element/${element.name}", SMALL_PIXELS) {
         findOwn(element.label) ?: decode(downloaded(element.wikiFile))
+    }
+
+    private fun findFigure(figure: PortalFigure): Bitmap? =
+        figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
+            ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + ICON)) }
+            ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) }
+
+    /** Reads and cuts a picture on another thread, so that the screen keeps moving. */
+    private fun get(store: MutableMap<String, PortalPicture?>, key: String, size: Int, find: () -> Bitmap?): PortalPicture? {
+        if (key in store) return store[key]
+        val job = "$size/$key"
+        if (isClosed || !loading.add(job)) return null
+        val asked = generation
+        loader.execute {
+            val picture = if (isClosed) null else find()?.let { PortalFraming.round(it, size) }
+            main.post {
+                loading -= job
+                if (isClosed) return@post
+                if (asked == generation) store[key] = picture
+                if (picture != null || asked != generation) onChanged()
+            }
+        }
+        return null
     }
 
     private fun findOwn(name: String): Bitmap? =
@@ -120,9 +148,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
             }
             main.post {
                 progress = null
-                message = failure?.let { "Download stopped: $it" }
-                bitmaps.clear()
+                message = failure?.let { "Stopped. Tap to try again" }
+                failure?.let { Log.w("PortalIcons", "Download stopped: $it") }
+                generation++
                 pictures.clear()
+                largePictures.clear()
                 onChanged()
             }
         }
@@ -172,6 +202,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     fun close() {
         isClosed = true
+        loader.shutdownNow()
         executor.shutdown()
     }
 
@@ -181,9 +212,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
             "&prop=pageimages%7Cimages&piprop=thumbnail&pithumbsize=512&imlimit=max&titles="
         const val ICON = " Icon.png"
         const val PAGE = " Page.png"
+        const val SMALL_PIXELS = 144
+        const val LARGE_PIXELS = 336
         const val TIMEOUT_MILLIS = 15_000
         const val PAUSE_MILLIS = 150L
-        const val WANTED_PIXELS = 312
+        const val WANTED_PIXELS = 336
         val OWN_EXTENSIONS = listOf("png", "webp", "jpg", "jpeg")
     }
 }
