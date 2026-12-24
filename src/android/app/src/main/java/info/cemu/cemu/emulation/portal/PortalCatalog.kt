@@ -30,13 +30,16 @@ enum class PortalKind(val slot: Int) {
     BOTTOM(1),
     ITEM(2),
     TRAP(3),
-    VEHICLE(3);
+    VEHICLE(3),
+
+    /** An adventure pack or a race trophy: it opens levels, and can stand beside a magic item. */
+    LEVEL(4);
 
     /** A Skylander, and not something from the Magic Items panel. */
     val isCharacter get() = this == FIGURE || this == TOP || this == BOTTOM
 }
 
-const val PORTAL_SLOT_COUNT = 4
+const val PORTAL_SLOT_COUNT = 5
 
 data class PortalFigure(
     val path: String,
@@ -134,7 +137,8 @@ object PortalCatalog {
     }
 
     fun kindOf(id: Int): PortalKind = when (id) {
-        in 200..209, in 230..299, in 300..399, in 3200..3219, in 3300..3399, in 3500..3599 -> PortalKind.ITEM
+        in 300..399, in 3300..3302, in 3500..3599 -> PortalKind.LEVEL
+        in 200..209, in 230..299, in 3200..3219, in 3303..3399 -> PortalKind.ITEM
         in 210..229 -> PortalKind.TRAP
         in 670..699 -> PortalKind.CRYSTAL
         in 1000..1999 -> PortalKind.BOTTOM

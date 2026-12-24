@@ -184,6 +184,8 @@ class PortalView(
             return
         }
         put(figure)
+        // The next thing to choose is nearly always a Skylander.
+        if (panel == Panel.ITEMS) open(Panel.FIGURES)
     }
 
     private fun showHint() {
@@ -216,10 +218,16 @@ class PortalView(
         refresh()
     }
 
-    private fun visibleFigures(): List<PortalFigure> = figures.filter {
-        when (panel) {
+    private fun visibleFigures(): List<PortalFigure> {
+        val list = figures.filter(::isVisible)
+        return if (panel == Panel.ITEMS) list.sortedBy { it.kind == PortalKind.LEVEL } else list
+    }
+
+    private fun isVisible(it: PortalFigure): Boolean {
+        return when (panel) {
             Panel.SWAPPER -> it.kind == if (showsBottoms) PortalKind.BOTTOM else PortalKind.TOP
-            Panel.ITEMS -> it.kind == category.kind && passes(it)
+            Panel.ITEMS -> passes(it) &&
+                (it.kind == category.kind || category == Category.ITEMS && it.kind == PortalKind.LEVEL)
             Panel.FIGURES -> (it.kind == PortalKind.FIGURE || it.kind == PortalKind.TOP) &&
                 (element == null || it.element == element) && passes(it)
         }
@@ -284,9 +292,10 @@ class PortalView(
         } else if (top != null) {
             targets += Target(RectF(left, CENTER_Y - 84, right, CENTER_Y + 84), top, 0)
         }
-        for ((slot, x) in listOf(2 to CENTER_X - 116, 3 to CENTER_X + 116)) {
+        for ((slot, place) in BESIDE) {
+            val (x, y) = place
             val figure = placed[slot] ?: continue
-            targets += Target(RectF(x - 42, CENTER_Y + 74, x + 42, CENTER_Y + 158), figure, slot)
+            targets += Target(RectF(x - 42, y - 42, x + 42, y + 42), figure, slot)
         }
     }
 
@@ -333,8 +342,7 @@ class PortalView(
             label(canvas, "restart the game", CENTER_X, CENTER_Y + 46, 15f, PALE)
         }
         stage.drawFront(canvas)
-        drawBeside(canvas, 2, CENTER_X - 116)
-        drawBeside(canvas, 3, CENTER_X + 116)
+        for ((slot, place) in BESIDE) drawBeside(canvas, slot, place.first, place.second)
 
         val name = when {
             !isSwapper -> top?.name
@@ -382,10 +390,9 @@ class PortalView(
         canvas.restore()
     }
 
-    /** A magic item, trap or vehicle. */
-    private fun drawBeside(canvas: Canvas, slot: Int, x: Float) {
+    /** A magic item, trap, vehicle or adventure pack. */
+    private fun drawBeside(canvas: Canvas, slot: Int, x: Float, y: Float) {
         val figure = placed[slot] ?: return
-        val y = CENTER_Y + 116
         val size = if (stage.isStill) 1f else PortalStage.overshoot(PortalStage.step(sinceArrival(slot), 0f, 0.35f))
         val alpha = if (drag?.fromSlot == slot) 0.3f else 1f
         canvas.save()
@@ -582,8 +589,13 @@ class PortalView(
     private fun drawList(canvas: Canvas, top: Float, bottom: Float) {
         listBounds.set(LEFT - 6, top, RIGHT + 6, bottom)
         val list = visibleFigures()
-        val rows = (list.size + 2) / 3
-        maxScroll = (rows * ROW - (bottom - top)).coerceAtLeast(0f)
+        // The levels come last, under a heading of their own.
+        val levelsFrom = if (panel == Panel.ITEMS) list.indexOfFirst { it.kind == PortalKind.LEVEL } else -1
+        val itemRows = if (levelsFrom >= 0) (levelsFrom + 2) / 3 else (list.size + 2) / 3
+        val levelRows = if (levelsFrom >= 0) (list.size - levelsFrom + 2) / 3 else 0
+        val headingY = itemRows * ROW
+        val length = headingY + if (levelsFrom >= 0) HEADING + levelRows * ROW else 0f
+        maxScroll = (length - (bottom - top)).coerceAtLeast(0f)
         scroll = scroll.coerceIn(0f, maxScroll)
         if (list.isEmpty()) {
             val lines = if (figures.isEmpty()) {
@@ -598,9 +610,16 @@ class PortalView(
         }
         canvas.save()
         canvas.clipRect(listBounds)
+        if (levelsFrom >= 0) {
+            val y = top + headingY - scroll
+            box(canvas, LEFT, y + 3, RIGHT, y + HEADING - 7, 9f, 0xFF0D1B23.toInt())
+            label(canvas, "Adventure Packs", (LEFT + RIGHT) / 2, y + 21, 15f, YELLOW, heavy)
+        }
         list.forEachIndexed { index, figure ->
-            val x = LEFT + (index % 3) * COLUMN + 33
-            val y = top + (index / 3) * ROW - scroll
+            val isLevel = levelsFrom in 0..index
+            val place = if (isLevel) index - levelsFrom else index
+            val x = LEFT + (place % 3) * COLUMN + 33
+            val y = top + (if (isLevel) headingY + HEADING else 0f) + (place / 3) * ROW - scroll
             if (y > bottom || y + ROW < top) return@forEachIndexed
             val isUsed = placed.any { it?.path == figure.path } || drag?.figure?.path == figure.path
             val alpha = if (isUsed) 0.38f else 1f
@@ -875,6 +894,14 @@ class PortalView(
         const val RIGHT = 600f
         const val COLUMN = 75f
         const val ROW = 104f
+        const val HEADING = 36f
+
+        /** The places around the figure, by slot: items at the lower left, adventure packs at the upper left. */
+        val BESIDE = mapOf(
+            2 to (CENTER_X - 116 to CENTER_Y + 116),
+            3 to (CENTER_X + 116 to CENTER_Y + 116),
+            4 to (CENTER_X - 116 to CENTER_Y - 112),
+        )
         const val SLOP = 8f
         const val HOLD_MILLIS = 350L
         const val REPLACE_MILLIS = 500L
