@@ -142,6 +142,12 @@ object PortalShapes {
         "4 18.7 L 8.8 17 Z M 16.2 13 L 21.5 13 L 21.5 14.3 L 16 14.6 Z M 15.8 15.6 L 20.5 17.5 L 20 18.7 L " +
         "15.2 17 Z"
 
+    /** A jagged burst around a narrow eye. */
+    private const val KAOS =
+        "M 12 0.5 L 14.4 6 L 19.5 2.6 L 18.2 8.4 L 23.5 9.6 L 19 13 L 22.4 18.4 L 16.6 17.4 L 15 23.4 " +
+            "L 11.4 18.6 L 6.4 22.2 L 6.8 16.6 L 0.6 15.6 L 5.2 11.8 L 2 6 L 8 7.6 Z " +
+            "M 12 7.6 C 9.6 9.6 9.6 14.4 12 16.6 C 14.4 14.4 14.4 9.6 12 7.6 Z"
+
     private const val TROPHY =
         "M 6 2 L 18 2 L 18 4 L 22 4 C 22 9 20 11 16.5 11.5 C 15.5 13.3 14.5 14 13.5 14.5 L 13.5 18 L 17 20 " +
         "L 17 22 L 7 22 L 7 20 L 10.5 18 L 10.5 14.5 C 9.5 14 8.5 13.3 7.5 11.5 C 4 11 2 9 2 4 L 6 4 Z"
@@ -195,6 +201,7 @@ object PortalShapes {
         PortalElement.UNDEAD -> UNDEAD
         PortalElement.LIGHT -> LIGHT
         PortalElement.DARK -> DARK
+        PortalElement.KAOS -> KAOS
         null -> ALL
     }
 }

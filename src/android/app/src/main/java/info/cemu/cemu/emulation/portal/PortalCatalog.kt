@@ -11,6 +11,7 @@ enum class PortalElement(val label: String, val color: Int, val wikiFile: String
     UNDEAD("Undead", 0xFFB3BEDB.toInt(), "UndeadSymbolSkylanders.png"),
     LIGHT("Light", 0xFFFFE98A.toInt(), "LightSymbolSkylanders.png"),
     DARK("Dark", 0xFFA79BE0.toInt(), "DarkSymbolSkylanders.png"),
+    KAOS("Kaos", 0xFFFF5FB4.toInt(), "KaosSymbolSkylanders.png"),
 }
 
 enum class PortalGame(val label: String, val shortLabel: String) {
@@ -58,7 +59,7 @@ data class PortalFigure(
 object PortalCatalog {
     private const val UNKNOWN = '?'
 
-    // One letter per id. m=magic t=tech w=water f=fire e=earth l=life a=air u=undead i=light d=dark
+    // One letter per id. m=magic t=tech w=water f=fire e=earth l=life a=air u=undead i=light d=dark k=Kaos
     private val elementRanges: List<Pair<Int, String>> = listOf(
         0 to "aaaaeeeeffffwwwwmmmtttt" + "mllllm" + "uuuu",
         100 to "aaeeffwwmmttlluu",
@@ -72,7 +73,7 @@ object PortalCatalog {
         519 to "t",
         526 to "l",
         540 to "lwmu",
-        601 to "weulueafltufeummdmifl" + "awitt?awlt",
+        601 to "weulueafltufeummdmifl" + "awittkawlt",
         1000 to "aaeeffllmmttuuww",
         2000 to "aaeeffllmmttuuww",
         3000 to "aaeeffllmmttuuww",
@@ -84,7 +85,7 @@ object PortalCatalog {
         3420 to "mfwlfwidl",
     )
 
-    private val trapElements = "mwautfeldi"
+    private val trapElements = "mwautfeldik"
 
     private val elements: Map<Int, Char> = buildMap {
         for ((start, letters) in elementRanges) {
@@ -133,6 +134,7 @@ object PortalCatalog {
         'u' -> PortalElement.UNDEAD
         'i' -> PortalElement.LIGHT
         'd' -> PortalElement.DARK
+        'k' -> PortalElement.KAOS
         else -> null
     }
 

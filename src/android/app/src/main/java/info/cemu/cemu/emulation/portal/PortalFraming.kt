@@ -24,6 +24,13 @@ object PortalFraming {
     private const val SAMPLE = 96
     private const val TOLERANCE = 34
 
+    /** A background may change slowly from one place to the next, up to a limit. */
+    private const val GRADUAL = 10
+    private const val GRADUAL_LIMIT = 90
+
+    /** A difference that nobody sees. */
+    private const val FLAT = 5
+
     fun round(source: Bitmap, size: Int) = cutOut(source, size, find(source))
 
     /** The middle of an icon that is made for a circle. */
@@ -94,9 +101,23 @@ object PortalFraming {
             }
             // Something dark or light only touches the corners of a photo.
             if (seen.emptyEdge < 0.6f) return cover(content, scaleX, scaleY)
+            // A picture with straight sides, but with rounded corners, or with something sticking out.
+            seen.straight?.let { straight ->
+                if (straight == box) return cover(box, scaleX, scaleY)
+                box = straight
+                return@repeat
+            }
+            // A photo that shows only a part of the thing.
+            if (!seen.isClear && seen.isCutOff) return cover(box, scaleX, scaleY)
+            val radius = seen.reach * max(scaleX, scaleY) * 1.04f
+            val x = content.centerX * scaleX
+            val y = content.centerY * scaleY
+            if (seen.isClear || seen.isFlat) return Frame(x, y, radius, seen.background, false)
+            // The edge of such a photo would be visible, so the circle stays inside it.
+            val inside = min(radius, min(box.width * scaleX, box.height * scaleY) / 2 * 0.98f)
             return Frame(
-                content.centerX * scaleX, content.centerY * scaleY, seen.reach * max(scaleX, scaleY) * 1.04f,
-                seen.background, false,
+                x.coerceIn(box.left * scaleX + inside, box.right * scaleX - inside),
+                y.coerceIn(box.top * scaleY + inside, box.bottom * scaleY - inside), inside, 0, false,
             )
         }
         return cover(box, scaleX, scaleY)
@@ -108,7 +129,7 @@ object PortalFraming {
         val height = box.height * scaleY
         val radius = min(width, height) / 2
         val y = box.top * scaleY + radius + (height - 2 * radius) * 0.12f
-        return Frame(box.left * scaleX + width / 2, y, radius * 0.98f, 0, false)
+        return Frame(box.left * scaleX + width / 2, y, radius * 0.96f, 0, false)
     }
 
     private data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -124,6 +145,7 @@ object PortalFraming {
      */
     private class Seen(
         val content: Box, val fill: Float, val circleFill: Float, val reach: Float, val emptyEdge: Float, val background: Int,
+        val isClear: Boolean, val isFlat: Boolean, val straight: Box?, val isCutOff: Boolean,
     )
 
     /** Null if the corners do not show one and the same background. */
@@ -137,10 +159,12 @@ object PortalFraming {
         // Only what is connected to the edge is background, not a dark spot in the picture.
         val isEmpty = BooleanArray(pixels.size)
         val queue = ArrayDeque<Int>()
-        fun visit(x: Int, y: Int) {
+        fun visit(x: Int, y: Int, from: Int = background) {
             if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return
             val at = y * stride + x
-            if (isEmpty[at] || !isSame(pixels[at], background)) return
+            if (isEmpty[at]) return
+            val isGradual = isNear(pixels[at], from, GRADUAL) && isNear(pixels[at], background, GRADUAL_LIMIT)
+            if (!isGradual && !isSame(pixels[at], background)) return
             isEmpty[at] = true
             queue += at
         }
@@ -151,7 +175,8 @@ object PortalFraming {
             val at = queue.removeFirst()
             val x = at % stride
             val y = at / stride
-            visit(x - 1, y); visit(x + 1, y); visit(x, y - 1); visit(x, y + 1)
+            val from = pixels[at]
+            visit(x - 1, y, from); visit(x + 1, y, from); visit(x, y - 1, from); visit(x, y + 1, from)
         }
         for (x in box.left until box.right) {
             if (isEmpty[box.top * stride + x]) emptyEdge++
@@ -187,12 +212,51 @@ object PortalFraming {
             if (isInCircle) filledInCircle++
             reach = max(reach, hypot(dx, dy))
         }
+        val isClear = background ushr 24 < 128
+        val isFlat = (box.left until box.right).all { x ->
+            listOf(box.top, box.bottom - 1).all { !isEmpty[it * stride + x] || isNear(pixels[it * stride + x], background, FLAT) }
+        } && (box.top until box.bottom).all { y ->
+            listOf(box.left, box.right - 1).all { !isEmpty[y * stride + it] || isNear(pixels[y * stride + it], background, FLAT) }
+        }
+        val sides = listOf(
+            (columns.first() == box.left) to rows.count { !isEmpty[it * stride + box.left] } / box.height.toFloat(),
+            (columns.last() == box.right - 1) to rows.count { !isEmpty[it * stride + box.right - 1] } / box.height.toFloat(),
+            (rows.first() == box.top) to columns.count { !isEmpty[box.top * stride + it] } / box.width.toFloat(),
+            (rows.last() == box.bottom - 1) to columns.count { !isEmpty[(box.bottom - 1) * stride + it] } / box.width.toFloat(),
+        )
         return Seen(
             content, filled / (content.width * content.height).toFloat(), filledInCircle / inCircle.toFloat(), reach,
             emptyEdge / (2f * (box.width + box.height)),
-            if (background ushr 24 < 128) 0 else background,
+            if (isClear) 0 else background,
+            isClear,
+            isFlat,
+            straightSides(isEmpty, stride, content),
+            sides.any { (touches, part) -> touches && part > 0.12f },
         )
     }
+
+    /** The rectangle that the content's straight sides make, or null if it is not a picture with such sides. */
+    private fun straightSides(isEmpty: BooleanArray, stride: Int, content: Box): Box? {
+        val columns = content.left until content.right
+        val rows = content.top until content.bottom
+        /** The most common place where the content begins, and how much of the side is there. */
+        fun side(places: List<Int>): Pair<Int, Float> {
+            val best = places.distinct().maxBy { place -> places.count { abs(it - place) <= 1 } }
+            return best to places.count { abs(it - best) <= 1 } / places.size.toFloat()
+        }
+        val left = side(rows.mapNotNull { y -> columns.firstOrNull { !isEmpty[y * stride + it] } })
+        val right = side(rows.mapNotNull { y -> columns.lastOrNull { !isEmpty[y * stride + it] } })
+        val top = side(columns.mapNotNull { x -> rows.firstOrNull { !isEmpty[it * stride + x] } })
+        val bottom = side(columns.mapNotNull { x -> rows.lastOrNull { !isEmpty[it * stride + x] } })
+        val parts = listOf(left, right, top, bottom).map { it.second }
+        if (parts.any { it < 0.5f } && parts.count { it > 0.72f } < 3) return null
+        val box = Box(left.first, top.first, right.first + 1, bottom.first + 1)
+        return box.takeIf { it.width > content.width / 2 && it.height > content.height / 2 }
+    }
+
+    private fun isNear(a: Int, b: Int, tolerance: Int) = a ushr 24 >= 128 && b ushr 24 >= 128 &&
+        abs((a shr 16 and 255) - (b shr 16 and 255)) <= tolerance &&
+        abs((a shr 8 and 255) - (b shr 8 and 255)) <= tolerance && abs((a and 255) - (b and 255)) <= tolerance
 
     private fun isSame(a: Int, b: Int): Boolean {
         val isClearA = a ushr 24 < 128

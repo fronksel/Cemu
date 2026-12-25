@@ -193,7 +193,7 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
                 PortalElement.AIR -> { turn = 3.6f; size = 14 + random() * 16 }
                 PortalElement.LIFE -> { pull = 60f; turn = 1.2f; size = 8 + random() * 6; life += 0.5f }
                 PortalElement.UNDEAD -> { vx *= 0.5f; vy = -40 - random() * 120; size = 6 + random() * 8; life += 0.4f }
-                PortalElement.DARK -> {
+                PortalElement.DARK, PortalElement.KAOS -> {
                     x = centerX + cos(angle) * 170
                     y = centerY + sin(angle) * 170
                     vx *= -0.9f
@@ -414,7 +414,7 @@ class PortalStage(private val centerX: Float, private val centerY: Float) {
                 canvas.drawLine(-s * 3, 0f, s * 1.5f, 0f, line)
             }
 
-            PortalElement.MAGIC, null -> {
+            PortalElement.MAGIC, PortalElement.KAOS, null -> {
                 canvas.rotate(own)
                 for (corner in 0 until 8) {
                     val reach = if (corner % 2 == 1) s * 0.35f else s * 1.2f
