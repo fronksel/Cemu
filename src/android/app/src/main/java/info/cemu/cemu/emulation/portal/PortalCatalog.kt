@@ -53,6 +53,8 @@ data class PortalFigure(
     val ownNames: List<String> = emptyList(),
     /** What the names of its promotional pictures on the wiki begin with. */
     val promoNames: List<String> = emptyList(),
+    /** The wiki's own name for its promotional picture, when that cannot be made from the figure's name. */
+    val promoFile: String? = null,
     val id: Int,
     val variant: Int,
     val kind: PortalKind,
@@ -126,6 +128,90 @@ object PortalCatalog {
         3300 to listOf("Sheep Wreck Islands"),
         3303 to listOf("Arkeyan Crossbow (Battle Piece)"),
     )
+
+    /** Promotional pictures that the wiki keeps under names without any system. */
+    private val promoFiles = mapOf(
+        "Series 2 Sonic Boom" to "Sonic Boom Series 2.jpg",
+        "Series 2 Lightning Rod" to "Lightning Rod Series 2.jpg",
+        "Series 2 Prism Break" to "S2 Prism Break.jpg",
+        "Series 2 Zap" to "S2 Zap.jpg",
+        "Series 2 Slam Bam" to "SlambamGiantsArtwork.png",
+        "Series 2 Drobot" to "Series2drobot.jpg",
+        "Series 2 Drill Sergeant" to "Drill Sergeant Series 2.jpg",
+        "Series 2 Stump Smash" to "Series Stump Smash Promo.jpg",
+        "Series 2 Hex" to "Hex Series 2.jpg",
+        "Series 2 Chop Chop" to "Series 2 Chop Chop.jpg",
+        "Twin Blade Chop Chop" to "Chop Chops3.png",
+        "Knockout Terrafin" to "Knockout Terrafin Promo Art.jpg",
+        "Lava Barf Eruptor" to "Lavabarferuptor.jpg",
+        "Volcanic Eruptor" to "Volcanic Eruptor.png",
+        "Thorn Horn Camo" to "Thorn Horn Camo.png",
+        "Tidal Wave Gill Grunt" to "S4 Gill Grunt2.jpg",
+        "Big Bang Trigger Happy" to "Big Bang Trigger Happy Transparent Render.png",
+        "Mega Ram Spyro" to "Mega Ram Spyro Transparent Render.png",
+        "Dark Mega Ram Spyro" to "Dark Mega Ram Spyro Transparent Render.png",
+        "Full Blast Jet-Vac" to "S3 JetVac Promo.jpg",
+        "Fizzy Frenzy Pop Fizz" to "S3 Pop Fizz.jpg",
+        "Super Gulp Pop Fizz" to "Super Gulp Pop Fizz Transparent Render.png",
+        "Love Potion Pop Fizz" to "Love Potion Pop Fizz.png",
+        "Heavy Duty Sprocket" to "Tech-heavyduty-sprocket-main.png",
+        "Polar Whirlwind" to "Polar Whirlwind1.jpg",
+        "Royal Double Trouble" to "Royal Double Trouble .png",
+        "Dark Stealth Elf" to "Dark Stealth Elf Transparent Render.png",
+        "Gnarly Tree Rex" to "GnarlyTreeRexPromo.jpg",
+        "LightCore Warnado" to "Lightcorewarnado.jpg",
+        "LightCore Flashwing" to "Flashwing lightcore main.png",
+        "LightCore Prism Break" to "LightCore Prism Break promo.jpg",
+        "LightCore Wham-Shell" to "LC Wham-Shell Promo.jpg",
+        "LightCore Pop Fizz" to "Pop Fizz (LightCore).png",
+        "LightCore Smolderdash" to "Fire-smolderdash-lightcore-main.png",
+        "LightCore Star Strike" to "Magic-lightcore-starstrike-main.png",
+        "LightCore Grim Creeper" to "Lightcore Grim Creeper.png",
+        "Eon's Elite Whirlwind" to "EE Whirlwind Promo.jpg",
+        "Eon's Elite Terrafin" to "EliteTerraFin illustration.png",
+        "Eon's Elite Eruptor" to "Elite Eruptor.png",
+        "Eon's Elite Gill Grunt" to "Elite Gill Grunt.png",
+        "Eon's Elite Spyro" to "Elitespyro.png",
+        "Eon's Elite Trigger Happy" to "Elitetriggerhappy.png",
+        "Eon's Elite Stealth Elf" to "EliteStealthElf illustration.png",
+        "Eon's Elite Chop Chop" to "Elite Chop Chop Promo.jpg",
+        "Dark Spyro" to "300px-Dark-Spyro 01.jpg",
+        "Legendary Bash" to "Legendary Bash Transparent Render.png",
+        "Legendary Spyro" to "Legendary Spyro Transparent Render.png",
+        "Legendary Trigger Happy" to "Legendary Trigger Happy.jpg",
+        "Legendary Chop Chop" to "Legendary Chop Chop Transparent Render.png",
+        "Legendary Bouncer" to "Transparent Legendary Bouncer.png",
+        "Legendary Blades" to "Legendary Blades Transparent Render.png",
+        "Legendary Jawbreaker" to "Legendary Jawbreaker.png",
+        "Legendary Bushwhack" to "LegendaryBushwhack.png",
+        "Legendary Free Ranger" to "Legendary Free Ranger.png",
+        "Legendary Zoo Lou" to "Legendary-zoo-lou.png",
+        "Legendary Grim Creeper" to "L-Grim Creeper Promo Art.jpg",
+        "Nitro Head Rush" to "Nitro Head Rush.png",
+        "Winterfest Lob-Star" to "Winterfest Lob-Star promo.jpg",
+        "King Cobra Cadabra" to "Kingcobracadabra.jpg",
+        "Dark Food Fight" to "Dark FoodFight Promo.jpg",
+        "Power Punch Pet-Vac" to "Power Punch Pet-Vac Promo.jpg",
+        "Eggcellent Weeruptor" to "Eggsellent Weeruptor Promo.jpg",
+        "Gnarly Barkley" to "GnarlyBarkleyArtwork.png",
+        "Nitro Magna Charge" to "Nitro Magna Charge.png",
+        "Quick Draw Rattle Shake" to "Quickdraw Rattle Shake.png",
+        "Nitro Freeze Blade" to "Nitro Freeze Blade.png",
+        "Dark Slobber Tooth" to "Dark Slobber Tooth.jpg",
+        "Gear Head Wind-Up" to "Gear Head VVind Up.jpeg",
+        "Power Blue Splat" to "Power Blue Splat.png",
+        "Power Blue Double Dare Trigger Happy" to "Power Blue Trigger Happy.png",
+        "Dark Turbo Charge Donkey Kong" to "Dark Donkey Kong Art.jpg",
+        "Dark Hammer Slam Bowser" to "Dark Hammer Slam Bowser.png",
+        "Missile-Tow Dive-Clops" to "Missile Toe Dive Clops Promo.jpg",
+    )
+
+    /** The name of a swapper made of two halves, such as Hoot Buckler. */
+    fun swapperName(top: String, bottom: String): String {
+        if (top == bottom) return top
+        // An edition comes before the two words of the name, as in Dark Blast Zone.
+        return "${top.split(' ').takeLast(2).first()} ${bottom.substringAfterLast(' ')}"
+    }
 
     fun elementOf(id: Int): PortalElement? = when (elements[id] ?: UNKNOWN) {
         'm' -> PortalElement.MAGIC
@@ -208,6 +294,7 @@ object PortalCatalog {
                 // The wiki shortens this one, as in L-StealthElf.
                 "L-${short.filter { it.isLetterOrDigit() }}".takeIf { shown.startsWith("Legendary ") },
             ).distinct(),
+            promoFile = if (kind.isCharacter) promoFiles[shown] else null,
             kind = kind,
             element = elementOf(id),
             game = gameOf(id, variant),

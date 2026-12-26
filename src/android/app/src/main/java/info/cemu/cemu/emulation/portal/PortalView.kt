@@ -417,8 +417,7 @@ class PortalView(
         val name = when {
             !isSwapper -> top?.name
             top == null || bottom == null -> null
-            top.name == bottom.name -> top.name
-            else -> "${top.name} + ${bottom.name}"
+            else -> PortalCatalog.swapperName(top.name, bottom.name)
         }
         val color = (top ?: bottom)?.element?.color ?: SOFT
         when {

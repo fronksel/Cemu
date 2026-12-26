@@ -83,7 +83,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         val promos = figure.promoNames.flatMap { name -> PROMOS.map { name + it } } + (figure.promoNames.first() + FOUND)
         val art = figure.ownNames.ifEmpty { figure.iconNames }.map { it + ART }
         val icons = (figure.ownNames + (figure.iconNames - figure.ownNames.toSet())).map { it + ICON }
-        return promos + art + icons + pages
+        return listOfNotNull(figure.promoFile) + promos + art + icons + pages
     }
 
     private fun findFigure(figure: PortalFigure, size: Int): PortalPicture? {
