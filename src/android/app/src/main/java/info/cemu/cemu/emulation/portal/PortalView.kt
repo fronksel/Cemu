@@ -79,6 +79,7 @@ class PortalView(
     /** From high to low, or null for the usual order. */
     private var sort: Sort? = null
     private val progress = HashMap<String, PortalProgress?>()
+    private val villains = HashMap<String, String?>()
 
     private val main = Handler(Looper.getMainLooper())
     private val targets = ArrayList<Target>()
@@ -134,6 +135,7 @@ class PortalView(
         }
         figures = backend.figures()
         progress.clear()
+        villains.clear()
         refresh()
     }
 
@@ -142,6 +144,11 @@ class PortalView(
     private fun refresh() {
         invalidate()
         stageView?.invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        showProgress()
     }
 
     override fun onDetachedFromWindow() {
@@ -171,6 +178,7 @@ class PortalView(
             }
         }
         if (replaces) main.postDelayed(load, REPLACE_MILLIS) else load()
+        showProgress()
         refresh()
     }
 
@@ -179,7 +187,10 @@ class PortalView(
         val figure = placed[slot]
         placed[slot] = null
         backend.clear(slot)
-        figure?.let { progress.remove(it.path) }
+        figure?.let {
+            progress.remove(it.path)
+            villains.remove(it.path)
+        }
         if (panel == Panel.INFO && characters().isEmpty()) open(Panel.FIGURES)
         refresh()
     }
@@ -226,10 +237,18 @@ class PortalView(
         return progress[figure.path]
     }
 
-    /** Reads what the Skylanders on the portal have earned, and keeps doing so while that is on the screen. */
+    private fun villainOf(figure: PortalFigure): String? {
+        if (figure.kind != PortalKind.TRAP) return null
+        if (figure.path !in villains) villains[figure.path] = backend.villain(figure)
+        return villains[figure.path]
+    }
+
+    private fun trap() = placed[PortalKind.TRAP.slot]?.takeIf { it.kind == PortalKind.TRAP }
+
+    /** Reads what the Skylanders on the portal have earned, and who is in the trap, and keeps doing so while that is on the screen. */
     private fun showProgress() {
         main.removeCallbacks(followGame)
-        if (panel == Panel.INFO || sort != null) followGame.run()
+        if (panel == Panel.INFO || sort != null || trap() != null) followGame.run()
     }
 
     private val followGame: Runnable = object : Runnable {
@@ -241,7 +260,11 @@ class PortalView(
                     val now = backend.progress(figure) ?: continue
                     if (progress.put(figure.path, now) != now) isChanged = true
                 }
-                if (isChanged) invalidate()
+                trap()?.let {
+                    val now = backend.villain(it)
+                    if (villains.put(it.path, now) != now) isChanged = true
+                }
+                if (isChanged) refresh()
             }
             main.postDelayed(this, FOLLOW_MILLIS)
         }
@@ -423,9 +446,14 @@ class PortalView(
         if (top?.kind == PortalKind.TOP || bottom != null) {
             disc(canvas, 0f, 0f, 84f, faded(DEEP, alpha))
             top?.let { drawHalf(canvas, it, 0, alpha, -84f, -2f) }
-            bottom?.let { drawHalf(canvas, it, 1, alpha, 2f, 84f) }
+            bottom?.let {
+                drawHalf(canvas, it, 1, alpha, 2f, 84f)
+                drawBadge(canvas, it, 0f, 0f, 84f, if (drag?.fromSlot == 1) alpha * 0.3f else alpha)
+            }
         } else if (top != null) {
-            drawFigure(canvas, top, 0f, 0f, 84f, if (drag?.fromSlot == 0) alpha * 0.3f else alpha, true)
+            val seen = if (drag?.fromSlot == 0) alpha * 0.3f else alpha
+            drawFigure(canvas, top, 0f, 0f, 84f, seen, true)
+            drawBadge(canvas, top, 0f, 0f, 84f, seen)
         }
         canvas.restore()
     }
@@ -447,6 +475,7 @@ class PortalView(
         canvas.scale(size.coerceAtLeast(0.01f), size.coerceAtLeast(0.01f))
         disc(canvas, 0f, 3f, 45f, faded(0xFF081117.toInt(), alpha))
         drawFigure(canvas, figure, 0f, 0f, 42f, alpha, true)
+        drawBadge(canvas, figure, 0f, 0f, 42f, alpha)
         canvas.restore()
     }
 
@@ -480,7 +509,7 @@ class PortalView(
     private fun drawFigure(
         canvas: Canvas, figure: PortalFigure, x: Float, y: Float, radius: Float, alpha: Float, isLarge: Boolean = false,
     ) {
-        val found = icons.figure(figure, isLarge)
+        val found = villainOf(figure)?.let { icons.villain(it, isLarge) } ?: icons.figure(figure, isLarge)
         if (found != null && found.isRound) {
             drawPicture(canvas, found, x, y, radius, alpha)
             return
@@ -503,6 +532,36 @@ class PortalView(
             drawPicture(canvas, symbol, x, y, radius * 0.68f, alpha)
         } else {
             shape(canvas, PortalShapes.of(figure), x, y, radius * 1.05f, faded(color, alpha))
+        }
+    }
+
+    /** The sign at the lower right: how it moves, its battle class, or of which element a trap with a villain is. */
+    private fun drawBadge(canvas: Canvas, figure: PortalFigure, x: Float, y: Float, radius: Float, alpha: Float) {
+        val size = maxOf(radius * 0.3f, 13.5f)
+        val atX = x + radius * 0.68f
+        val atY = y + radius * 0.68f
+        val villain = villainOf(figure)
+        if (villain != null) {
+            val element = figure.element ?: return
+            // Without a picture of the villain, the trap itself is shown.
+            if (icons.villain(villain) == null) return
+            disc(canvas, atX, atY, size + 1.5f, faded(GROUND, alpha))
+            val symbol = icons.element(element)
+            if (symbol != null) {
+                drawPicture(canvas, symbol, atX, atY, size, alpha)
+            } else {
+                shape(canvas, PortalShapes.of(element), atX, atY, size * 1.6f, faded(element.color, alpha))
+            }
+            return
+        }
+        val sign = PortalSymbol.of(figure.id) ?: return
+        val found = icons.symbol(sign) ?: return
+        if (sign.isHexagon) {
+            shape(canvas, PortalShapes.HEXAGON, atX, atY, size * 2.6f, faded(GROUND, alpha))
+            drawPicture(canvas, found, atX, atY, size * 1.12f, alpha)
+        } else {
+            disc(canvas, atX, atY, size + 1.5f, faded(GROUND, alpha))
+            drawPicture(canvas, found, atX, atY, size, alpha)
         }
     }
 
@@ -623,6 +682,7 @@ class PortalView(
         val color = figure.element?.color ?: SOFT
 
         drawFigure(canvas, figure, LEFT + 38, top + 38, 36f, 1f, true)
+        if (figure.kind != PortalKind.TOP) drawBadge(canvas, figure, LEFT + 38, top + 38, 36f, 1f)
         text.typeface = heavy
         text.textSize = 19f
         val name = wrap(figure.name, 130f)
@@ -645,6 +705,33 @@ class PortalView(
             return
         }
 
+        // Both halves of a swapper share the level and the gold of the top one.
+        if (figure.kind != PortalKind.BOTTOM) top = drawEarned(canvas, earned, color, top)
+
+        val isHalf = figure.kind == PortalKind.TOP || figure.kind == PortalKind.BOTTOM
+        val rows = listOfNotNull(
+            Triple("Basic", earned.basic, if (isHalf) 3 else 4),
+            Triple(earned.path?.label ?: "No path yet", earned.onPath, if (isHalf) 2 else 3),
+            Triple("Soul Gem", if (earned.hasSoulGem) 1 else 0, 1),
+            // Only some figures can have one.
+            if (earned.hasWowPow) Triple("Wow Pow", 1, 1) else null,
+        ).map { (title, count, most) -> Triple(title, count.coerceAtMost(most), most) }
+        box(canvas, LEFT, top, RIGHT, top + 44 + rows.size * 29, 16f, CARD)
+        label(canvas, "Upgrades", LEFT + 14, top + 28, 17f, INK, heavy, Paint.Align.LEFT)
+        val total = "${rows.sumOf { it.second }} / ${rows.sumOf { it.third }}"
+        label(canvas, total, RIGHT - 14, top + 28, 17f, INK, heavy, Paint.Align.RIGHT)
+        rows.forEachIndexed { index, (title, count, most) ->
+            val y = top + 53 + index * 29
+            label(canvas, title, LEFT + 14, y + 5, 15f, if (index == 1 && earned.path == null) FAINT else INK, bold, Paint.Align.LEFT)
+            for (dot in 0 until most) {
+                disc(canvas, RIGHT - 22 - (most - 1 - dot) * 23, y, 8f, if (dot < count) color else TROUGH)
+            }
+        }
+    }
+
+    /** The level and the gold. Returns where the next box goes. */
+    private fun drawEarned(canvas: Canvas, earned: PortalProgress, color: Int, start: Float): Float {
+        var top = start
         box(canvas, LEFT, top, RIGHT, top + 94, 16f, CARD)
         label(canvas, "Level ${earned.level}", LEFT + 14, top + 32, 23f, INK, heavy, Paint.Align.LEFT)
         val limit = when {
@@ -670,24 +757,7 @@ class PortalView(
         label(canvas, number(earned.gold), LEFT + 53, top + 33, 22f, YELLOW, heavy, Paint.Align.LEFT)
         label(canvas, "Gold", LEFT + 63 + text.measureText(number(earned.gold)), top + 32, 15f, PALE, bold, Paint.Align.LEFT)
         top += 58
-
-        val rows = listOfNotNull(
-            Triple("Basic", earned.basic, 4),
-            Triple(earned.path?.label ?: "No path yet", earned.onPath, 3),
-            Triple("Soul Gem", if (earned.hasSoulGem) 1 else 0, 1),
-            // Only some figures can have one.
-            if (earned.hasWowPow) Triple("Wow Pow", 1, 1) else null,
-        )
-        box(canvas, LEFT, top, RIGHT, top + 44 + rows.size * 29, 16f, CARD)
-        label(canvas, "Upgrades", LEFT + 14, top + 28, 17f, INK, heavy, Paint.Align.LEFT)
-        label(canvas, "${earned.upgrades} / ${rows.sumOf { it.third }}", RIGHT - 14, top + 28, 17f, INK, heavy, Paint.Align.RIGHT)
-        rows.forEachIndexed { index, (title, count, most) ->
-            val y = top + 53 + index * 29
-            label(canvas, title, LEFT + 14, y + 5, 15f, if (index == 1 && earned.path == null) FAINT else INK, bold, Paint.Align.LEFT)
-            for (dot in 0 until most) {
-                disc(canvas, RIGHT - 22 - (most - 1 - dot) * 23, y, 8f, if (dot < count) color else TROUGH)
-            }
-        }
+        return top
     }
 
     private fun number(value: Int) = String.format(Locale.US, "%,d", value)
@@ -810,6 +880,7 @@ class PortalView(
             }
             drawFigure(canvas, figure, x, y + 33, 33f, alpha)
             if (isHalf) canvas.restore()
+            if (!isHalf || showsBottoms) drawBadge(canvas, figure, x, y + 33, 33f, alpha)
             if (figure.fileName in favorites) {
                 shape(canvas, PortalShapes.STAR, x + 24, y + 10, 25f, GROUND)
                 shape(canvas, PortalShapes.STAR, x + 24, y + 10, 18f, YELLOW)
@@ -849,6 +920,9 @@ class PortalView(
         val current = drag ?: return
         disc(canvas, current.x, current.y + 10, 54f, 0x66000000)
         drawFigure(canvas, current.figure, current.x, current.y, 52f, 1f, true)
+        if (panel == Panel.FIGURES || current.figure.kind != PortalKind.TOP) {
+            drawBadge(canvas, current.figure, current.x, current.y, 52f, 1f)
+        }
     }
 
     private fun disc(canvas: Canvas, x: Float, y: Float, radius: Float, color: Int) {

@@ -13,6 +13,9 @@ interface PortalBackend {
 
     /** What the figure has earned so far, or null if that cannot be read. */
     fun progress(figure: PortalFigure): PortalProgress?
+
+    /** Who is in the trap, or null when it is empty. */
+    fun villain(trap: PortalFigure): String?
     fun load(path: String, slot: Int): Boolean
     fun clear(slot: Int)
     fun isOccupied(slot: Int): Boolean
@@ -51,6 +54,12 @@ object NativePortalBackend : PortalBackend {
 
     override fun progress(figure: PortalFigure): PortalProgress? = try {
         PortalProgress.read(File(figure.path).readBytes())
+    } catch (_: IOException) {
+        null
+    }
+
+    override fun villain(trap: PortalFigure): String? = try {
+        PortalVillains.nameOf(PortalProgress.readVillain(File(trap.path).readBytes()))
     } catch (_: IOException) {
         null
     }

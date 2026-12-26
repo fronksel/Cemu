@@ -31,8 +31,6 @@ data class PortalProgress(
             return (experience - from).toFloat() / (next - from)
         }
 
-    val upgrades get() = basic + onPath + (if (hasSoulGem) 1 else 0) + (if (hasWowPow) 1 else 0)
-
     companion object {
         val NEW = PortalProgress(0, 0, 0, null, 0, hasSoulGem = false, hasWowPow = false)
 
@@ -60,11 +58,7 @@ data class PortalProgress(
         fun read(file: ByteArray): PortalProgress? {
             if (file.size != FILE_SIZE) return null
             if (MAIN.all { file.isBlank(it[0]) }) return NEW
-            val main = newest(MAIN.mapNotNull { blocks ->
-                val data = file.decrypt(blocks)
-                val sum = checksum(data.copyOf(14) + byteArrayOf(5, 0))
-                Copy(data[9], data).takeIf { sum == data.word(14) }
-            }) ?: return null
+            val main = file.mainPart() ?: return null
             // Only the games after the first use this part.
             val later = newest(LATER.mapNotNull { blocks ->
                 val data = file.decrypt(blocks)
@@ -101,6 +95,16 @@ data class PortalProgress(
                 hasWowPow = later != null && later.word(6) and 1 == 1,
             )
         }
+
+        /** The number of the villain in a trap, or 0 when it is empty. */
+        fun readVillain(file: ByteArray): Int =
+            if (file.size != FILE_SIZE) 0 else file.mainPart()?.byte(16) ?: 0
+
+        private fun ByteArray.mainPart(): ByteArray? = newest(MAIN.mapNotNull { blocks ->
+            val data = decrypt(blocks)
+            val sum = checksum(data.copyOf(14) + byteArrayOf(5, 0))
+            Copy(data[9], data).takeIf { sum == data.word(14) }
+        })
 
         private class Copy(val turn: Byte, val data: ByteArray)
 

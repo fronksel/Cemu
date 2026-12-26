@@ -94,6 +94,7 @@ object PortalShapes {
         "M 12 2.8 L 14.8 8.7 L 21.2 9.5 L 16.5 13.9 L 17.7 20.3 L 12 17.2 L 6.3 20.3 L 7.5 13.9 L 2.8 " +
         "9.5 L 9.2 8.7 Z"
 
+    const val HEXAGON = "M 12 0 L 22.4 6 L 22.4 18 L 12 24 L 1.6 18 L 1.6 6 Z"
     const val DOWN = "M 10.5 3 L 13.5 3 L 13.5 16 L 18 11.5 L 20 13.5 L 12 21.5 L 4 13.5 L 6 11.5 L 10.5 16 Z"
 
     private const val ANVIL =

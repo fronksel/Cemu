@@ -34,6 +34,9 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     private val loading = HashSet<String>()
     private var generation = 0
 
+    /** The last answer of [canDownload], which has to look at many files. */
+    private var checked: Pair<List<PortalFigure>, Boolean>? = null
+
     @Volatile
     private var isClosed = false
 
@@ -58,6 +61,19 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     fun element(element: PortalElement): PortalPicture? = get(pictures, "element/${element.name}", SMALL_PIXELS) {
         (findOwn(element.label) ?: decode(downloaded(element.wikiFile)))?.let { PortalFraming.fill(it, SMALL_PIXELS) }
+    }
+
+    fun villain(name: String, isLarge: Boolean = false): PortalPicture? {
+        fun find(size: Int) = (findOwn(name) ?: decode(downloaded(PortalVillains.fileOf(name))))
+            ?.let { PortalFraming.fill(it, size) }
+        val small = get(pictures, "villain/$name", SMALL_PIXELS) { find(SMALL_PIXELS) }
+        if (!isLarge || small == null) return small
+        return get(largePictures, "villain/$name", LARGE_PIXELS) { find(LARGE_PIXELS) } ?: small
+    }
+
+    fun symbol(symbol: PortalSymbol): PortalPicture? = get(pictures, "symbol/${symbol.name}", SMALL_PIXELS) {
+        (findOwn(symbol.wikiFile.substringBeforeLast('.')) ?: decode(downloaded(symbol.wikiFile)))
+            ?.let { PortalFraming.sign(it, SMALL_PIXELS, symbol.isHexagon) }
     }
 
     /** The files that can show the figure, best one first. */
@@ -130,10 +146,16 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     private fun wanted(figures: List<PortalFigure>): List<List<String>> =
         PortalElement.entries.map { listOf(it.wikiFile) } +
+            figures.mapNotNull { PortalSymbol.of(it.id) }.distinct().map { listOf(it.wikiFile) } +
+            // A trap can hold another villain at any time.
+            (if (figures.any { it.kind == PortalKind.TRAP }) PortalVillains.files.map(::listOf) else emptyList()) +
             figures.map(::sources).distinct()
 
-    fun canDownload(figures: List<PortalFigure>) =
-        progress == null && figures.isNotEmpty() && wanted(figures).any { !isSettled(it) }
+    fun canDownload(figures: List<PortalFigure>): Boolean {
+        if (progress != null || figures.isEmpty()) return false
+        checked?.let { (list, answer) -> if (list === figures) return answer }
+        return wanted(figures).any { !isSettled(it) }.also { checked = figures to it }
+    }
 
     fun download(figures: List<PortalFigure>) {
         if (progress != null) return
@@ -173,6 +195,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
             }
             main.post {
                 progress = null
+                checked = null
                 message = failure?.let { "Stopped. Tap to try again" }
                 failure?.let { Log.w("PortalIcons", "Download stopped: $it") }
                 generation++

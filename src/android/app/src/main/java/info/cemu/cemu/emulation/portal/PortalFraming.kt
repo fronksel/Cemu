@@ -38,6 +38,16 @@ object PortalFraming {
         source, size, Frame(source.width / 2f, source.height / 2f, min(source.width, source.height) / 2f, 0, true),
     )
 
+    /** A sign on a small badge. The round ones are black on nothing, so those get white paper. */
+    fun sign(source: Bitmap, size: Int, isHexagon: Boolean) = cutOut(
+        source, size,
+        Frame(
+            source.width / 2f, source.height / 2f,
+            if (isHexagon) max(source.width, source.height) / 2f * 1.02f else min(source.width, source.height) / 2f,
+            if (isHexagon) 0 else 0xFFFFFFFF.toInt(), true,
+        ),
+    )
+
     /** All of a picture. */
     fun whole(source: Bitmap, size: Int) = cutOut(
         source, size, Frame(source.width / 2f, source.height / 2f, max(source.width, source.height) / 1.75f, 0, false),
