@@ -53,8 +53,6 @@ data class PortalFigure(
     val ownNames: List<String> = emptyList(),
     /** What the names of its promotional pictures on the wiki begin with. */
     val promoNames: List<String> = emptyList(),
-    /** 2 and up for a later series of the same Skylander. */
-    val series: Int? = null,
     val id: Int,
     val variant: Int,
     val kind: PortalKind,
@@ -203,13 +201,13 @@ object PortalCatalog {
             id = id,
             variant = variant,
             ownNames = if (isEdition) listOf(fileName, shown).distinct() - short else emptyList(),
-            promoNames = if (!isEdition) emptyList() else listOfNotNull(
-                series?.let { "Series $it $short" },
-                shown.takeIf { it != short },
+            promoNames = if (!kind.isCharacter) emptyList() else listOfNotNull(
+                if (isEdition) series?.let { "Series $it $short" } else "Series 1 $short",
+                shown,
+                series?.let { "S$it $short" },
                 // The wiki shortens this one, as in L-StealthElf.
                 "L-${short.filter { it.isLetterOrDigit() }}".takeIf { shown.startsWith("Legendary ") },
             ).distinct(),
-            series = series,
             kind = kind,
             element = elementOf(id),
             game = gameOf(id, variant),

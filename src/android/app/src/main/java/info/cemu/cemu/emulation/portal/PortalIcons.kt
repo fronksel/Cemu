@@ -64,27 +64,24 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     private fun sources(figure: PortalFigure): List<String> {
         val pages = figure.iconNames.map { it + PAGE }
         if (figure.promoNames.isEmpty()) return figure.iconNames.map { it + ICON } + pages
-        val own = figure.ownNames.map { it + ICON }
         val promos = figure.promoNames.flatMap { name -> PROMOS.map { name + it } } + (figure.promoNames.first() + FOUND)
-        val shared = (figure.iconNames - figure.ownNames.toSet()).map { it + ICON }
-        // The icon of a later series is that of the first one, so its promotional picture tells more.
-        return (if (figure.series != null) promos + own else own + promos) + shared + pages
+        val art = figure.ownNames.ifEmpty { figure.iconNames }.map { it + ART }
+        val icons = (figure.ownNames + (figure.iconNames - figure.ownNames.toSet())).map { it + ICON }
+        return promos + art + icons + pages
     }
 
     private fun findFigure(figure: PortalFigure, size: Int): PortalPicture? {
-        val isEdition = figure.promoNames.isNotEmpty()
-        val chosen = (if (isEdition) figure.ownNames else figure.iconNames).firstNotNullOfOrNull { findOwn(it) }
-        val name = if (chosen != null) null else sources(figure).firstOrNull { downloaded(it).isFile }
-        val isShared = isEdition && (name == null || name.endsWith(PAGE) || name.endsWith(ICON))
-        val source = chosen
-            ?: (if (isShared) figure.iconNames.firstNotNullOfOrNull { findOwn(it) } else null)
-            ?: name?.let { decode(downloaded(it)) }
-            ?: return null
+        val name = sources(figure).firstOrNull { downloaded(it).isFile }
+        val isArt = figure.promoNames.isNotEmpty() && name != null && !name.endsWith(PAGE) && !name.endsWith(ICON)
+        // One's own picture goes first, but that of the plain Skylander not before the art of a special one.
+        val special = figure.ownNames.ifEmpty { figure.iconNames }.firstNotNullOfOrNull { findOwn(it) }
+        val own = special ?: if (isArt) null else figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
+        val source = own ?: name?.let { decode(downloaded(it)) } ?: return null
         return when {
             // The wiki has round icons of the figures, but all kinds of pictures of the rest.
             !figure.kind.isCharacter -> PortalFraming.round(source, size)
-            name != null && !isShared && isEdition -> PortalFraming.round(source, size)
-            name != null && name.endsWith(PAGE) -> PortalFraming.whole(source, size)
+            own == null && isArt -> PortalFraming.round(source, size)
+            own == null && name != null && name.endsWith(PAGE) -> PortalFraming.whole(source, size)
             else -> PortalFraming.fill(source, size)
         }
     }
@@ -154,6 +151,8 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
                         if (missing(name).isFile) continue
                         if (name.endsWith(PAGE)) {
                             if (fetchFromPage(name)) break
+                        } else if (name.endsWith(ART)) {
+                            if (fetchFromPage(name)) break
                         } else if (name.endsWith(FOUND)) {
                             if (fetchPromo(name)) break
                         } else if (fetch("$FILES${encode(name)}", name)) {
@@ -219,9 +218,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 
     /** Saves the picture that belongs to the wiki page with the title in [name]. */
     private fun fetchFromPage(name: String): Boolean {
-        val title = name.removeSuffix(PAGE)
+        val isArt = name.endsWith(ART)
+        val title = name.removeSuffix(if (isArt) ART else PAGE)
         val answer = read("$API${encode(title)}", isOptional = true)?.toString(Charsets.UTF_8) ?: return false
-        return PortalWikiAnswer.pictures(answer, title).any { picture ->
+        val pictures = if (isArt) PortalWikiAnswer.art(answer, title) else PortalWikiAnswer.pictures(answer, title)
+        return pictures.any { picture ->
             fetch(if (picture.startsWith("https://")) picture else "$FILES${encode(picture)}", name)
         }
     }
@@ -246,6 +247,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
             "&list=allimages&ailimit=50&aiprefix="
         const val ICON = " Icon.png"
         const val FOUND = " Found.png"
+        const val ART = " Art.png"
         val PROMOS = listOf(" Promo.jpg", " Promo.png")
         const val PAGE = " Page.png"
         const val SMALL_PIXELS = 144
@@ -273,6 +275,21 @@ object PortalWikiAnswer {
         val main = thumbnail.findAll(answer).map { unescape(it.groupValues[1]) }.filter { it.startsWith("https://") }
         return (icons + main + others).distinct().take(3)
     }
+
+    /** The promotional picture on a Skylander's page, or else the main picture of that page. */
+    fun art(answer: String, title: String): List<String> {
+        val wanted = plain(title)
+        val promos = file.findAll(answer).map { unescape(it.groupValues[1]) }
+            .filter { it.substringAfterLast('.').lowercase() in listOf("png", "jpg", "jpeg", "webp") }
+            .filter { "promo" in it.lowercase() && plain(it).startsWith(wanted) }.toList()
+        // A later series leads to the page of the first one, with a picture of that one.
+        val main = if ("\"redirects\"" in answer) emptyList() else thumbnail.findAll(answer)
+            .map { unescape(it.groupValues[1]) }
+            .filter { address -> address.startsWith("https://") && NOT_ART.none { it in address.lowercase() } }.toList()
+        return (promos + main).distinct().take(3)
+    }
+
+    private val NOT_ART = listOf("icon", "symbol", "logo")
 
     /** The promotional pictures in an answer to a search for files. */
     fun promos(answer: String): List<String> = fileName.findAll(answer).map { unescape(it.groupValues[1]) }
