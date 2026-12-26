@@ -60,15 +60,32 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         (findOwn(element.label) ?: decode(downloaded(element.wikiFile)))?.let { PortalFraming.fill(it, SMALL_PIXELS) }
     }
 
+    /** The files that can show the figure, best one first. */
+    private fun sources(figure: PortalFigure): List<String> {
+        val pages = figure.iconNames.map { it + PAGE }
+        if (figure.promoNames.isEmpty()) return figure.iconNames.map { it + ICON } + pages
+        val own = figure.ownNames.map { it + ICON }
+        val promos = figure.promoNames.flatMap { name -> PROMOS.map { name + it } } + (figure.promoNames.first() + FOUND)
+        val shared = (figure.iconNames - figure.ownNames.toSet()).map { it + ICON }
+        // The icon of a later series is that of the first one, so its promotional picture tells more.
+        return (if (figure.series != null) promos + own else own + promos) + shared + pages
+    }
+
     private fun findFigure(figure: PortalFigure, size: Int): PortalPicture? {
-        val icon = figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
-            ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + ICON)) }
-        val source = icon ?: figure.iconNames.firstNotNullOfOrNull { decode(downloaded(it + PAGE)) } ?: return null
+        val isEdition = figure.promoNames.isNotEmpty()
+        val chosen = (if (isEdition) figure.ownNames else figure.iconNames).firstNotNullOfOrNull { findOwn(it) }
+        val name = if (chosen != null) null else sources(figure).firstOrNull { downloaded(it).isFile }
+        val isShared = isEdition && (name == null || name.endsWith(PAGE) || name.endsWith(ICON))
+        val source = chosen
+            ?: (if (isShared) figure.iconNames.firstNotNullOfOrNull { findOwn(it) } else null)
+            ?: name?.let { decode(downloaded(it)) }
+            ?: return null
         return when {
             // The wiki has round icons of the figures, but all kinds of pictures of the rest.
             !figure.kind.isCharacter -> PortalFraming.round(source, size)
-            icon != null -> PortalFraming.fill(source, size)
-            else -> PortalFraming.whole(source, size)
+            name != null && !isShared && isEdition -> PortalFraming.round(source, size)
+            name != null && name.endsWith(PAGE) -> PortalFraming.whole(source, size)
+            else -> PortalFraming.fill(source, size)
         }
     }
 
@@ -108,15 +125,15 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    private fun isSettled(names: List<String>) =
-        names.any { downloaded(it).isFile } || names.all { missing(it).isFile }
+    /** True if nothing better than what is here can still be asked for. */
+    private fun isSettled(names: List<String>): Boolean {
+        val next = names.firstOrNull { !missing(it).isFile } ?: return true
+        return downloaded(next).isFile
+    }
 
     private fun wanted(figures: List<PortalFigure>): List<List<String>> =
         PortalElement.entries.map { listOf(it.wikiFile) } +
-            figures.map { figure ->
-                // Only a figure without an icon of its own needs the picture of its page.
-                figure.iconNames.map { it + ICON } + figure.iconNames.map { it + PAGE }
-            }.distinct()
+            figures.map(::sources).distinct()
 
     fun canDownload(figures: List<PortalFigure>) =
         progress == null && figures.isNotEmpty() && wanted(figures).any { !isSettled(it) }
@@ -137,6 +154,8 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
                         if (missing(name).isFile) continue
                         if (name.endsWith(PAGE)) {
                             if (fetchFromPage(name)) break
+                        } else if (name.endsWith(FOUND)) {
+                            if (fetchPromo(name)) break
                         } else if (fetch("$FILES${encode(name)}", name)) {
                             break
                         }
@@ -207,6 +226,12 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         }
     }
 
+    /** Saves a promotional picture whose name only begins as expected. */
+    private fun fetchPromo(name: String): Boolean {
+        val answer = read("$SEARCH${encode(name.removeSuffix(FOUND))}", isOptional = true) ?: return false
+        return PortalWikiAnswer.promos(answer.toString(Charsets.UTF_8)).any { fetch("$FILES${encode(it)}", name) }
+    }
+
     fun close() {
         isClosed = true
         loader.shutdownNow()
@@ -217,7 +242,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         const val FILES = "https://skylanders.fandom.com/wiki/Special:FilePath/"
         const val API = "https://skylanders.fandom.com/api.php?action=query&format=json&redirects=1" +
             "&prop=pageimages%7Cimages&piprop=thumbnail&pithumbsize=512&imlimit=max&titles="
+        const val SEARCH = "https://skylanders.fandom.com/api.php?action=query&format=json" +
+            "&list=allimages&ailimit=50&aiprefix="
         const val ICON = " Icon.png"
+        const val FOUND = " Found.png"
+        val PROMOS = listOf(" Promo.jpg", " Promo.png")
         const val PAGE = " Page.png"
         const val SMALL_PIXELS = 144
         const val LARGE_PIXELS = 336
@@ -231,6 +260,7 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
 object PortalWikiAnswer {
     private val thumbnail = Regex("\"source\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
     private val file = Regex("\"title\"\\s*:\\s*\"File:((?:[^\"\\\\]|\\\\.)*)\"")
+    private val fileName = Regex("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
     private val unicode = Regex("\\\\u([0-9a-fA-F]{4})")
 
     /** Addresses and file names of pictures of [title] in an answer about its page, best one first. */
@@ -243,6 +273,11 @@ object PortalWikiAnswer {
         val main = thumbnail.findAll(answer).map { unescape(it.groupValues[1]) }.filter { it.startsWith("https://") }
         return (icons + main + others).distinct().take(3)
     }
+
+    /** The promotional pictures in an answer to a search for files. */
+    fun promos(answer: String): List<String> = fileName.findAll(answer).map { unescape(it.groupValues[1]) }
+        .filter { "promo" in it.lowercase() && it.substringAfterLast('.').lowercase() in listOf("png", "jpg", "jpeg", "webp") }
+        .distinct().take(3).toList()
 
     private fun plain(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
 

@@ -11,7 +11,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** A picture cut to a circle, that fills its square bitmap. [isRound] is true if it was a round icon already. */
-class PortalPicture(val bitmap: Bitmap, val isRound: Boolean)
+class PortalPicture(val bitmap: Bitmap, val isRound: Boolean, val fills: Boolean = true)
 
 /**
  * Finds what matters in a picture and puts that in a circle: empty or black space around it is cut off, a photo
@@ -41,7 +41,7 @@ object PortalFraming {
     /** All of a picture. */
     fun whole(source: Bitmap, size: Int) = cutOut(
         source, size, Frame(source.width / 2f, source.height / 2f, max(source.width, source.height) / 1.75f, 0, false),
-    )
+    ).let { PortalPicture(it.bitmap, false, false) }
 
     private fun cutOut(source: Bitmap, size: Int, frame: Frame): PortalPicture {
         val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -96,7 +96,8 @@ object PortalFraming {
                 // Round, or square with rounded corners. A little smaller, so that no edge remains.
                 val radius = min(content.width * scaleX, content.height * scaleY) / 2 * 0.97f
                 return Frame(
-                    content.centerX * scaleX, content.centerY * scaleY, radius, seen.background, seen.fill < 0.86f,
+                    content.centerX * scaleX, content.centerY * scaleY, radius, seen.background,
+                    seen.fill < 0.86f && (seen.isClear || seen.isFlat),
                 )
             }
             // Something dark or light only touches the corners of a photo.

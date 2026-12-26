@@ -440,7 +440,7 @@ class PortalView(
         }
         val color = figure.element?.color ?: SOFT
         disc(canvas, x, y, radius, faded(color, alpha))
-        if (found != null && !figure.kind.isCharacter) {
+        if (found != null && found.fills) {
             // Shines through where the picture is empty.
             disc(canvas, x, y, radius * 0.93f, faded(PortalStage.mix(color, GROUND, 0.72f), alpha))
             drawPicture(canvas, found, x, y, radius * 0.93f, alpha)

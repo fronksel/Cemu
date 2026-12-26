@@ -49,6 +49,12 @@ data class PortalFigure(
     val name: String,
     /** Names to look an icon up by, best match first. */
     val iconNames: List<String>,
+    /** For a later series or a special edition: the names in [iconNames] that are only for that one. */
+    val ownNames: List<String> = emptyList(),
+    /** What the names of its promotional pictures on the wiki begin with. */
+    val promoNames: List<String> = emptyList(),
+    /** 2 and up for a later series of the same Skylander. */
+    val series: Int? = null,
     val id: Int,
     val variant: Int,
     val kind: PortalKind,
@@ -185,6 +191,10 @@ object PortalCatalog {
         val shown = known ?: character ?: fileName
         val withoutSeries = shown
             .removePrefix("Series 2 ").removePrefix("LightCore ").removePrefix("Eon's Elite ")
+        val kind = kindOf(id)
+        val series = if (kind == PortalKind.FIGURE) seriesOf(id, variant, names) else null
+        val isEdition = kind.isCharacter && (series != null || known != null && known != character && variant and 0xFF != 0)
+        val short = character ?: withoutSeries
         return PortalFigure(
             path = path,
             fileName = fileName,
@@ -192,10 +202,26 @@ object PortalCatalog {
             iconNames = (listOfNotNull(fileName, shown, withoutSeries, character) + otherNames[id].orEmpty()).distinct(),
             id = id,
             variant = variant,
-            kind = kindOf(id),
+            ownNames = if (isEdition) listOf(fileName, shown).distinct() - short else emptyList(),
+            promoNames = if (!isEdition) emptyList() else listOfNotNull(
+                series?.let { "Series $it $short" },
+                shown.takeIf { it != short },
+                // The wiki shortens this one, as in L-StealthElf.
+                "L-${short.filter { it.isLetterOrDigit() }}".takeIf { shown.startsWith("Legendary ") },
+            ).distinct(),
+            series = series,
+            kind = kind,
             element = elementOf(id),
             game = gameOf(id, variant),
         )
+    }
+
+    /** Which series a figure is, from the games in which the same Skylander came out again. Null for the first. */
+    private fun seriesOf(id: Int, variant: Int, names: Map<Pair<Int, Int>, String>): Int? {
+        fun isLater(code: Int) = code and 0xFF == 0x01 || code and 0xFF == 0x05
+        if (!isLater(variant)) return null
+        val releases = names.keys.filter { it.first == id && isLater(it.second) }.map { it.second shr 12 } + (variant shr 12)
+        return releases.distinct().sorted().indexOf(variant shr 12) + 2
     }
 
     /** Reads id and variant from the start of a .sky file, or null if it is too short to be one. */
