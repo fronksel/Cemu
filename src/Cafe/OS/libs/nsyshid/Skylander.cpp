@@ -1027,5 +1027,6 @@ namespace nsyshid
 
 		skyFile->SetPosition(0);
 		skyFile->writeData(data.data(), data.size());
+		skyFile->Flush();
 	}
 } // namespace nsyshid

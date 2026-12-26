@@ -10,6 +10,9 @@ import java.io.IOException
 interface PortalBackend {
     fun isPortalEmulated(): Boolean
     fun figures(): List<PortalFigure>
+
+    /** What the figure has earned so far, or null if that cannot be read. */
+    fun progress(figure: PortalFigure): PortalProgress?
     fun load(path: String, slot: Int): Boolean
     fun clear(slot: Int)
     fun isOccupied(slot: Int): Boolean
@@ -42,6 +45,12 @@ object NativePortalBackend : PortalBackend {
             }
             if (read == header.size) PortalCatalog.readIdentity(header) else null
         }
+    } catch (_: IOException) {
+        null
+    }
+
+    override fun progress(figure: PortalFigure): PortalProgress? = try {
+        PortalProgress.read(File(figure.path).readBytes())
     } catch (_: IOException) {
         null
     }
