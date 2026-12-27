@@ -79,11 +79,11 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
     /** The files that can show the figure, best one first. */
     private fun sources(figure: PortalFigure): List<String> {
         val pages = figure.iconNames.map { it + PAGE }
-        if (figure.promoNames.isEmpty()) return figure.iconNames.map { it + ICON } + pages
+        if (figure.promoNames.isEmpty()) return listOfNotNull(figure.pictureFile) + figure.iconNames.map { it + ICON } + pages
         val promos = figure.promoNames.flatMap { name -> PROMOS.map { name + it } } + (figure.promoNames.first() + FOUND)
         val art = figure.ownNames.ifEmpty { figure.iconNames }.map { it + ART }
         val icons = (figure.ownNames + (figure.iconNames - figure.ownNames.toSet())).map { it + ICON }
-        return listOfNotNull(figure.promoFile) + promos + art + icons + pages
+        return listOfNotNull(figure.pictureFile) + promos + art + icons + pages
     }
 
     private fun findFigure(figure: PortalFigure, size: Int): PortalPicture? {
@@ -94,6 +94,8 @@ class PortalIcons(root: File, private val onChanged: () -> Unit) {
         val own = special ?: if (isArt) null else figure.iconNames.firstNotNullOfOrNull { findOwn(it) }
         val source = own ?: name?.let { decode(downloaded(it)) } ?: return null
         return when {
+            own == null && name == PortalSymbol.ofTrophy(figure.id)?.wikiFile -> PortalFraming.sign(source, size, false)
+            own == null && name != null && name.endsWith(PortalCatalog.NO_PILOT) -> PortalFraming.photo(source, size)
             // The wiki has round icons of the figures, but all kinds of pictures of the rest.
             !figure.kind.isCharacter -> PortalFraming.round(source, size)
             own == null && isArt -> PortalFraming.round(source, size)

@@ -33,6 +33,10 @@ object PortalFraming {
 
     fun round(source: Bitmap, size: Int) = cutOut(source, size, find(source))
 
+    /** The middle of a photo that is known to fill its whole picture. */
+    fun photo(source: Bitmap, size: Int) =
+        cutOut(source, size, cover(Box(0, 0, source.width, source.height), 1f, 1f))
+
     /** The middle of an icon that is made for a circle. */
     fun fill(source: Bitmap, size: Int) = cutOut(
         source, size, Frame(source.width / 2f, source.height / 2f, min(source.width, source.height) / 2f, 0, true),

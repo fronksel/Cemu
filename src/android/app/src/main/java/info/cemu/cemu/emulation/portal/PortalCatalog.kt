@@ -53,8 +53,8 @@ data class PortalFigure(
     val ownNames: List<String> = emptyList(),
     /** What the names of its promotional pictures on the wiki begin with. */
     val promoNames: List<String> = emptyList(),
-    /** The wiki's own name for its promotional picture, when that cannot be made from the figure's name. */
-    val promoFile: String? = null,
+    /** The wiki's own name for the best picture, when that cannot be made from the figure's name. */
+    val pictureFile: String? = null,
     val id: Int,
     val variant: Int,
     val kind: PortalKind,
@@ -323,12 +323,36 @@ object PortalCatalog {
                 // The wiki shortens this one, as in L-StealthElf.
                 "L-${short.filter { it.isLetterOrDigit() }}".takeIf { shown.startsWith("Legendary ") },
             ).distinct(),
-            promoFile = if (kind.isCharacter) promoFiles[shown] else null,
+            pictureFile = when {
+                kind.isCharacter -> promoFiles[shown]
+                kind == PortalKind.VEHICLE -> vehicleFiles[shown] ?: "${character ?: shown}$NO_PILOT"
+                else -> PortalSymbol.ofTrophy(id)?.wikiFile
+            },
             kind = kind,
             element = elementOf(id),
             game = gameOf(id, variant),
         )
     }
+
+    /** What the wiki's pictures of vehicles without a driver end with. */
+    const val NO_PILOT = " no pilot.jpg"
+
+    /** Pictures without a driver that have another name. */
+    private val vehicleFiles = mapOf(
+        "Burn Cycle" to "Burn-Cycle no pilot.jpg",
+        "Dark Hot Streak" to "Dark Hot Streak.jpg",
+        "E3 Hot Streak" to "E3 Hot Streak.png",
+        "Golden Hot Streak" to "Golden Hot Streak.jpg",
+        "Nitro Stealth Stinger" to "Nitro Stealth Stinger Promo.jpg",
+        "Spring Ahead Dive Bomber" to "Spring Ahead Dive Bomber.png",
+        "Dark Clown Cruiser" to "Dark Clown Cruiser toy.jpg",
+        "Power Blue Gold Rusher" to "PowerBlue Gold Rusher.jpg",
+        "Legendary Sun Runner" to "Legendary Sun Runner.png",
+        "Dark Sea Shadow" to "Dark Sea Shadow toy.jpg",
+        "Power Blue Splatter Splasher" to "Power Blue Splatter Splasher toy.jpg",
+        "Nitro Soda Skimmer" to "Nitro Soda Skimmer.png",
+        "Dark Barrel Blaster" to "Dark Barrel Blaster.jpg",
+    )
 
     /** Which series a figure is, from the games in which the same Skylander came out again. Null for the first. */
     private fun seriesOf(id: Int, variant: Int, names: Map<Pair<Int, Int>, String>): Int? {

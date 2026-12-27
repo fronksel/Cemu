@@ -51,6 +51,15 @@ enum class PortalSymbol(val wikiFile: String, val isHexagon: Boolean = false) {
             SORCERER,
         )
 
+        /** A trophy of SuperChargers is shown as the sign of what it is for. */
+        fun ofTrophy(id: Int): PortalSymbol? = when (id) {
+            3500 -> SKY
+            3501 -> LAND
+            3502 -> SEA
+            3503 -> KAOS
+            else -> null
+        }
+
         /** Of the top half of a swapper this is the sign of the bottom half that it was sold with. */
         fun of(id: Int): PortalSymbol? = when (id) {
             in 601..631 -> classes[id - 601]
