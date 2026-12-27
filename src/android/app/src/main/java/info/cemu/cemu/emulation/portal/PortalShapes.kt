@@ -95,6 +95,11 @@ object PortalShapes {
         "9.5 L 9.2 8.7 Z"
 
     const val HEXAGON = "M 12 0 L 22.4 6 L 22.4 18 L 12 24 L 1.6 18 L 1.6 6 Z"
+    const val CHEVRON = "M 6 7 L 12 13 L 18 7 L 20.2 9.2 L 12 17.4 L 3.8 9.2 Z"
+    const val DIAMOND = "M 12 2 L 22 12 L 12 22 L 2 12 Z"
+    const val DIAMOND_INSIDE = "M 12 6.5 L 17.5 12 L 12 17.5 L 6.5 12 Z"
+    const val GEM = "M 1 9 L 6 2.5 L 18 2.5 L 23 9 L 12 22 Z"
+    const val GEM_FACETS = "M 1 9 L 23 9 M 6 2.5 L 9 9 L 12 22 L 15 9 L 18 2.5"
     const val DOWN = "M 10.5 3 L 13.5 3 L 13.5 16 L 18 11.5 L 20 13.5 L 12 21.5 L 4 13.5 L 6 11.5 L 10.5 16 Z"
 
     private const val ANVIL =
@@ -186,9 +191,9 @@ object PortalShapes {
         205 -> SHIELD
         206 -> BOOT
         207 -> DRAGONFLY
-        208 -> CANNON
+        208, 3302, 3303 -> CANNON
         209 -> SCORPION
-        in 300..399, 3300, 3301, 3302 -> TOWER
+        in 300..399, 3300, 3301 -> TOWER
         in 3500..3599 -> TROPHY
         else -> of(figure.element)
     }

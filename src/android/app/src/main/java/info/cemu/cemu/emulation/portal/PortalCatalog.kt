@@ -258,8 +258,8 @@ object PortalCatalog {
     }
 
     fun kindOf(id: Int): PortalKind = when (id) {
-        in 300..399, in 3300..3302, in 3500..3599 -> PortalKind.LEVEL
-        in 200..209, in 230..299, in 3200..3219, in 3303..3399 -> PortalKind.ITEM
+        in 300..399, in 3300..3301, in 3500..3599 -> PortalKind.LEVEL
+        in 200..209, in 230..299, in 3200..3219, in 3302..3399 -> PortalKind.ITEM
         in 210..229 -> PortalKind.TRAP
         in 670..699 -> PortalKind.CRYSTAL
         in 1000..1999 -> PortalKind.BOTTOM

@@ -53,6 +53,15 @@ class PortalView(
         CRYSTALS("Crystals", PortalKind.CRYSTAL),
     }
 
+    /** The parts of the list with magic items, from top to bottom. */
+    private enum class Section(val heading: String?) {
+        ITEMS(null), ADVENTURE_PACKS("Adventure Packs");
+
+        companion object {
+            fun of(figure: PortalFigure) = if (figure.kind == PortalKind.LEVEL) ADVENTURE_PACKS else ITEMS
+        }
+    }
+
     /** [figure] is set where a drag can start, [fromSlot] where it starts on the portal. */
     private class Target(
         val bounds: RectF,
@@ -284,7 +293,7 @@ class PortalView(
     private fun visibleFigures(): List<PortalFigure> {
         val list = figures.filter(::isVisible)
         return when {
-            panel == Panel.ITEMS -> list.sortedBy { it.kind == PortalKind.LEVEL }
+            panel == Panel.ITEMS -> list.sortedBy { Section.of(it) }
             panel != Panel.FIGURES -> list
             sort == Sort.LEVEL -> list.sortedByDescending { progressOf(it)?.experience ?: -1 }
             sort == Sort.GOLD -> list.sortedByDescending { progressOf(it)?.gold ?: -1 }
@@ -421,7 +430,7 @@ class PortalView(
         }
         val color = (top ?: bottom)?.element?.color ?: SOFT
         when {
-            System.currentTimeMillis() < hintUntil -> plate(canvas, "Drag it onto the portal", 91f, 16f, YELLOW, 1f)
+            System.currentTimeMillis() < hintUntil -> plate(canvas, "Drag it onto the portal", 91f, 16f, WHITE, 1f)
             name != null -> {
                 val way = PortalStage.step(since, 0.55f, 0.85f)
                 if (way > 0) plate(canvas, name, 95f, 21f, color, PortalStage.overshoot(way))
@@ -571,44 +580,68 @@ class PortalView(
     }
 
     private fun drawTopButtons(canvas: Canvas) {
-        val gameOn = menu == Menu.GAME || game != null
-        button(canvas, 12f, 10f, 154f, 68f, BUTTON, if (gameOn) YELLOW else EDGE) {
+        box(canvas, 12f, 12f, 358f, 56f, 14f, BAR)
+        divider(canvas, 149.5f)
+        divider(canvas, 299.5f)
+
+        val gameInk = segment(canvas, 12f, 12f, 149f, menu == Menu.GAME || game != null) {
             change { menu = if (menu == Menu.GAME) Menu.NONE else Menu.GAME }
         }
-        label(canvas, "Game", 26f, 32f, 13f, FAINT, bold, Paint.Align.LEFT)
-        label(canvas, game?.shortLabel ?: "All games", 26f, 53f, 16f, INK, bold, Paint.Align.LEFT)
+        val name = game?.shortLabel ?: "All games"
+        label(canvas, name, 71f, 39.5f, 16f, gameInk)
+        shape(canvas, PortalShapes.CHEVRON, 71f + text.measureText(name) / 2 + 13, 34.5f, 16f, gameInk)
 
         val itemsOn = panel == Panel.ITEMS
-        button(canvas, 162f, 10f, 288f, 68f, if (itemsOn) YELLOW else BUTTON, if (itemsOn) YELLOW else EDGE) {
-            open(if (itemsOn) Panel.FIGURES else Panel.ITEMS)
-        }
-        label(canvas, "Magic Items", 225f, 45f, 17f, if (itemsOn) GROUND else INK, heavy)
+        val itemsInk = segment(canvas, 150f, 12f, 299f, itemsOn) { open(if (itemsOn) Panel.FIGURES else Panel.ITEMS) }
+        label(canvas, "Magic Items", 224.5f, 39.5f, 16f, itemsInk)
 
-        button(
-            canvas, STAR.left, STAR.top, STAR.right, STAR.bottom,
-            if (onlyFavorites) YELLOW else BUTTON, if (onlyFavorites) YELLOW else EDGE,
-        ) { change { onlyFavorites = !onlyFavorites; menu = Menu.NONE } }
-        shape(canvas, PortalShapes.STAR, STAR.centerX(), STAR.centerY(), 32f, if (onlyFavorites) GROUND else YELLOW)
+        val starInk = segment(canvas, 300f, 12f, 358f, onlyFavorites) {
+            change { onlyFavorites = !onlyFavorites; menu = Menu.NONE }
+        }
+        shape(canvas, PortalShapes.STAR, 329f, 34f, 26f, starInk)
     }
 
     private fun drawBottomButtons(canvas: Canvas) {
-        button(canvas, 12f, 474f, 144f, 528f, BUTTON, EDGE, onShowGamePad)
+        val hasInfo = characters().isNotEmpty()
+        val hasRemove = placed.any { it != null }
+        val end = if (hasInfo) 143f else if (hasRemove) 185f else 140f
+        box(canvas, 12f, 484f, if (hasRemove) 358f else end, 528f, 14f, BAR)
+
+        segment(canvas, 12f, 484f, end, false, onShowGamePad)
+        val x = (12 + end) / 2
         line.color = INK
-        line.strokeWidth = 2.2f
-        canvas.drawRoundRect(27f, 493f, 51f, 509f, 4f, 4f, line)
-        canvas.drawRect(34f, 497f, 44f, 505f, line)
-        label(canvas, "GamePad", 60f, 507f, 16f, INK, bold, Paint.Align.LEFT)
-        if (characters().isNotEmpty()) {
+        line.strokeWidth = 2f
+        canvas.drawRoundRect(x - 51, 499f, x - 29, 513f, 3.5f, 3.5f, line)
+        canvas.drawRect(x - 45, 502.5f, x - 35, 509.5f, line)
+        label(canvas, "GamePad", x + 15, 511.5f, 16f, INK)
+        if (hasRemove) divider(canvas, end + 0.5f, 506f)
+        if (hasInfo) {
+            divider(canvas, 238.5f, 506f)
             val isOn = panel == Panel.INFO
-            button(canvas, 154f, 474f, 226f, 528f, if (isOn) YELLOW else BUTTON, if (isOn) YELLOW else EDGE) {
-                open(if (isOn) Panel.FIGURES else Panel.INFO)
-            }
-            label(canvas, "Info", 190f, 507f, 16f, if (isOn) GROUND else INK)
+            val ink = segment(canvas, 144f, 484f, 238f, isOn) { open(if (isOn) Panel.FIGURES else Panel.INFO) }
+            line.color = ink
+            line.strokeWidth = 2f
+            canvas.drawCircle(174f, 506f, 8.5f, line)
+            box(canvas, 172.8f, 505f, 175.2f, 510.5f, 1.2f, ink)
+            disc(canvas, 174f, 501.7f, 1.4f, ink)
+            label(canvas, "Info", 204f, 511.5f, 16f, ink)
         }
-        if (placed.any { it != null }) {
-            button(canvas, 236f, 474f, 358f, 528f, BUTTON, EDGE) { placed.indices.forEach(::take) }
-            label(canvas, "Remove all", 297f, 507f, 16f, INK)
+        if (hasRemove) {
+            val from = if (hasInfo) 239f else 186f
+            segment(canvas, from, 484f, 358f, false) { placed.indices.forEach(::take) }
+            label(canvas, "Remove all", (from + 358) / 2, 511.5f, 16f, INK)
         }
+    }
+
+    /** One part of a bar with buttons. Returns the colour of what is written on it. */
+    private fun segment(canvas: Canvas, left: Float, top: Float, right: Float, isOn: Boolean, onTap: () -> Unit): Int {
+        if (isOn) box(canvas, left, top, right, top + 44, 14f, WHITE)
+        targets += Target(RectF(left, top - 6, right, top + 50), onTap = onTap)
+        return if (isOn) BAR else INK
+    }
+
+    private fun divider(canvas: Canvas, x: Float, y: Float = 34f) {
+        box(canvas, x - 0.5f, y - 10, x + 0.5f, y + 10, 0f, DIVIDER)
     }
 
     private fun drawPanel(canvas: Canvas) {
@@ -622,13 +655,16 @@ class PortalView(
             }
 
             Panel.FIGURES -> {
-                val color = element?.color ?: SOFT
-                button(canvas, LEFT, top, RIGHT, top + 58, GROUND, color, radius = 18f) {
+                val isOn = element != null
+                val ink = if (isOn) CARD else INK
+                box(canvas, LEFT, top, RIGHT, top + 44, 14f, if (isOn) WHITE else CARD)
+                targets += Target(RectF(LEFT, top, RIGHT, top + 46)) {
                     change { menu = if (menu == Menu.ELEMENT) Menu.NONE else Menu.ELEMENT }
                 }
-                label(canvas, element?.label ?: "Element", LEFT + 18, top + 36, 19f, INK, heavy, Paint.Align.LEFT)
-                drawElement(canvas, element, RIGHT - 32, top + 29, 36f)
-                top += 68
+                drawElement(canvas, element, LEFT + 25, top + 22, 22f, if (isOn) CARD else SOFT)
+                label(canvas, element?.label ?: "All elements", LEFT + 46, top + 27.5f, 16f, ink, bold, Paint.Align.LEFT)
+                shape(canvas, PortalShapes.CHEVRON, RIGHT - 22, top + 22.5f, 16f, ink)
+                top += 50
             }
 
             Panel.ITEMS -> {
@@ -651,16 +687,18 @@ class PortalView(
             return
         }
         if (panel == Panel.FIGURES) {
+            box(canvas, LEFT, top + 43, RIGHT, top + 44, 0f, EDGE)
             Sort.entries.forEachIndexed { index, entry ->
-                val x = LEFT + index * 111
+                val x = LEFT + index * 108
                 val isOn = sort == entry
-                val ink = if (isOn) GROUND else INK
-                button(canvas, x, top, x + 105, top + 44, if (isOn) YELLOW else GROUND, if (isOn) YELLOW else EDGE, 14f) {
+                val ink = if (isOn) WHITE else PALE
+                if (isOn) box(canvas, x, top + 41, x + 108, top + 44, 0f, WHITE)
+                targets += Target(RectF(x, top, x + 108, top + 46)) {
                     change { sort = if (isOn) null else entry }
                     showProgress()
                 }
-                label(canvas, entry.label, x + 43, top + 27.5f, 15f, ink)
-                shape(canvas, PortalShapes.DOWN, x + 43 + text.measureText(entry.label) / 2 + 13, top + 22, 18f, ink)
+                label(canvas, entry.label, x + 44, top + 27.5f, 16f, ink)
+                shape(canvas, PortalShapes.DOWN, x + 44 + text.measureText(entry.label) / 2 + 14, top + 22, 18f, ink)
             }
             top += 54
         }
@@ -698,9 +736,9 @@ class PortalView(
 
         val earned = progressOf(figure)
         if (earned == null) {
-            box(canvas, LEFT, top, RIGHT, top + 72, 16f, CARD)
-            label(canvas, "The progress of this", (LEFT + RIGHT) / 2, top + 31, 15f, PALE)
-            label(canvas, "figure can't be read", (LEFT + RIGHT) / 2, top + 51, 15f, PALE)
+            rule(canvas, top)
+            label(canvas, "The progress of this", LEFT + 8, top + 34, 15f, PALE, bold, Paint.Align.LEFT)
+            label(canvas, "figure can't be read", LEFT + 8, top + 54, 15f, PALE, bold, Paint.Align.LEFT)
             return
         }
 
@@ -715,24 +753,34 @@ class PortalView(
             // Only some figures can have one.
             if (earned.hasWowPow) Triple("Wow Pow", 1, 1) else null,
         ).map { (title, count, most) -> Triple(title, count.coerceAtMost(most), most) }
-        box(canvas, LEFT, top, RIGHT, top + 44 + rows.size * 29, 16f, CARD)
-        label(canvas, "Upgrades", LEFT + 14, top + 28, 17f, INK, heavy, Paint.Align.LEFT)
+        rule(canvas, top)
+        label(canvas, "Upgrades", LEFT + 8, top + 33, 18f, INK, bold, Paint.Align.LEFT)
         val total = "${rows.sumOf { it.second }} / ${rows.sumOf { it.third }}"
-        label(canvas, total, RIGHT - 14, top + 28, 17f, INK, heavy, Paint.Align.RIGHT)
+        label(canvas, total, RIGHT - 8, top + 33, 22f, INK, heavy, Paint.Align.RIGHT)
         rows.forEachIndexed { index, (title, count, most) ->
-            val y = top + 53 + index * 29
-            label(canvas, title, LEFT + 14, y + 5, 15f, if (index == 1 && earned.path == null) FAINT else INK, bold, Paint.Align.LEFT)
-            for (dot in 0 until most) {
-                disc(canvas, RIGHT - 22 - (most - 1 - dot) * 23, y, 8f, if (dot < count) color else TROUGH)
+            val y = top + 62 + index * 34
+            val ink = if (index == 1 && earned.path == null) FAINT else INK
+            label(canvas, title, LEFT + 8, y + 5.5f, 16f, ink, bold, Paint.Align.LEFT)
+            for (place in 0 until most) {
+                val x = RIGHT - 19 - (most - 1 - place) * 25
+                val (whole, inner) = if (index == 2) GEM else DIAMOND
+                if (place < count) {
+                    shape(canvas, whole, x, y, 24f, color)
+                    outline(canvas, inner, x, y, 24f, 0xFF152C38.toInt(), 1.3f)
+                } else {
+                    outline(canvas, whole, x, y, 24f, 0xFF7FA3B0.toInt(), 1.6f)
+                }
             }
         }
     }
 
-    /** The level and the gold. Returns where the next box goes. */
+    /** The thin line between the parts of the Info panel. */
+    private fun rule(canvas: Canvas, y: Float) = box(canvas, LEFT + 8, y, RIGHT - 8, y + 1, 0f, 0xFF3F6776.toInt())
+
+    /** The level and the gold. Returns where the next part goes. */
     private fun drawEarned(canvas: Canvas, earned: PortalProgress, color: Int, start: Float): Float {
-        var top = start
-        box(canvas, LEFT, top, RIGHT, top + 94, 16f, CARD)
-        label(canvas, "Level ${earned.level}", LEFT + 14, top + 32, 23f, INK, heavy, Paint.Align.LEFT)
+        rule(canvas, start)
+        label(canvas, "Level ${earned.level}", LEFT + 8, start + 36, 25f, INK, heavy, Paint.Align.LEFT)
         val limit = when {
             earned.experience == PortalProgress.SPYROS_ADVENTURE_LIMIT -> "Max in Spyro's Adventure"
             earned.experience == PortalProgress.GIANTS_LIMIT -> "Max in Giants"
@@ -740,45 +788,39 @@ class PortalView(
             else -> null
         }
         val reached = if (limit != null) 1f else earned.towardsNext
-        box(canvas, LEFT + 14, top + 45, RIGHT - 14, top + 59, 7f, TROUGH)
+        val right = RIGHT - 8
+        box(canvas, LEFT + 8, start + 49, right, start + 63, 7f, CARD)
         if (reached > 0) {
             canvas.save()
-            canvas.clipRect(LEFT + 14, top + 45, LEFT + 14 + (RIGHT - LEFT - 28) * reached, top + 59)
-            box(canvas, LEFT + 14, top + 45, RIGHT - 14, top + 59, 7f, color)
+            canvas.clipRect(LEFT + 8, start + 49, LEFT + 8 + (RIGHT - LEFT - 16) * reached, start + 63)
+            box(canvas, LEFT + 8, start + 49, right, start + 63, 7f, color)
             canvas.restore()
         }
         val experience = limit ?: "${number(earned.experience)} / ${number(earned.nextLevel ?: 0)} XP"
-        label(canvas, experience, LEFT + 14, top + 80, 14f, PALE, bold, Paint.Align.LEFT)
-        top += 102
+        label(canvas, experience, LEFT + 8, start + 84, 14f, PALE, bold, Paint.Align.LEFT)
 
-        box(canvas, LEFT, top, RIGHT, top + 50, 16f, CARD)
-        coin(canvas, LEFT + 29, top + 25, 15f, 1f)
-        label(canvas, number(earned.gold), LEFT + 53, top + 33, 22f, YELLOW, heavy, Paint.Align.LEFT)
-        label(canvas, "Gold", LEFT + 63 + text.measureText(number(earned.gold)), top + 32, 15f, PALE, bold, Paint.Align.LEFT)
-        top += 58
-        return top
+        val top = start + 100
+        rule(canvas, top)
+        label(canvas, number(earned.gold), LEFT + 8, top + 37, 25f, INK, heavy, Paint.Align.LEFT)
+        label(canvas, "Gold", LEFT + 17 + text.measureText(number(earned.gold)), top + 37, 16f, PALE, bold, Paint.Align.LEFT)
+        return top + 54
     }
 
     private fun number(value: Int) = String.format(Locale.US, "%,d", value)
 
-    private fun coin(canvas: Canvas, x: Float, y: Float, radius: Float, alpha: Float) {
-        disc(canvas, x, y, radius, faded(0xFFB87A12.toInt(), alpha))
-        disc(canvas, x, y - radius * 0.08f, radius * 0.88f, faded(YELLOW, alpha))
-        shape(canvas, PortalShapes.STAR, x, y - radius * 0.06f, radius * 1.3f, faded(0xFFC98A16.toInt(), alpha))
-    }
-
     /** The level or the gold above a picture in the list. */
     private fun chip(canvas: Canvas, figure: PortalFigure, x: Float, y: Float, alpha: Float) {
         val earned = progressOf(figure)
-        val isGold = sort == Sort.GOLD && earned != null
-        val value = if (earned == null) "–" else if (isGold) number(earned.gold) else "Lv ${earned.level}"
+        val value = when {
+            earned == null -> "–"
+            sort == Sort.GOLD -> number(earned.gold)
+            else -> "Lv ${earned.level}"
+        }
         text.typeface = bold
         text.textSize = 13.5f
-        val space = if (isGold) 15f else 0f
-        val half = (text.measureText(value) + space) / 2 + if (isGold) 5 else 9
+        val half = text.measureText(value) / 2 + 9
         box(canvas, x - half, y, x + half, y + 21, 10.5f, faded(CARD, alpha))
-        if (isGold) coin(canvas, x - half + 11, y + 10.5f, 6.5f, alpha)
-        label(canvas, value, x + space / 2, y + 15.5f, 13.5f, faded(YELLOW, alpha))
+        label(canvas, value, x, y + 15.5f, 13.5f, faded(INK, alpha))
     }
 
     /** Returns where the list has to end. */
@@ -786,7 +828,7 @@ class PortalView(
         val progress = icons.progress
         return when {
             panel == Panel.SWAPPER -> {
-                button(canvas, LEFT, 468f, RIGHT, 520f, YELLOW, YELLOW) { open(Panel.FIGURES) }
+                button(canvas, LEFT, 468f, RIGHT, 520f, WHITE, WHITE) { open(Panel.FIGURES) }
                 label(canvas, "Done", (LEFT + RIGHT) / 2, 500f, 18f, GROUND, heavy)
                 460f
             }
@@ -814,7 +856,7 @@ class PortalView(
         choices.forEachIndexed { index, choice ->
             val x = LEFT + (index % 3) * COLUMN
             val y = top + (index / 3) * 96
-            button(canvas, x, y, x + 66, y + 88, GROUND, if (element == choice) YELLOW else EDGE) {
+            button(canvas, x, y, x + 66, y + 88, GROUND, if (element == choice) WHITE else EDGE) {
                 change { element = choice; menu = Menu.NONE }
             }
             drawElement(canvas, choice, x + 33, y + 34, 40f)
@@ -822,12 +864,14 @@ class PortalView(
         }
     }
 
-    private fun drawElement(canvas: Canvas, element: PortalElement?, x: Float, y: Float, size: Float) {
+    private fun drawElement(
+        canvas: Canvas, element: PortalElement?, x: Float, y: Float, size: Float, color: Int = element?.color ?: SOFT,
+    ) {
         val bitmap = element?.let(icons::element)
         if (bitmap != null) {
             drawPicture(canvas, bitmap, x, y, size / 2 + 2, 1f)
         } else {
-            shape(canvas, PortalShapes.of(element), x, y, size, element?.color ?: SOFT)
+            shape(canvas, PortalShapes.of(element), x, y, size, color)
         }
     }
 
@@ -836,12 +880,12 @@ class PortalView(
         val list = visibleFigures()
         val isSorted = panel == Panel.FIGURES && sort != null
         val row = if (isSorted) ROW + CHIP else ROW
-        // The levels come last, under a heading of their own.
-        val levelsFrom = if (panel == Panel.ITEMS) list.indexOfFirst { it.kind == PortalKind.LEVEL } else -1
-        val itemRows = if (levelsFrom >= 0) (levelsFrom + 2) / 3 else (list.size + 2) / 3
-        val levelRows = if (levelsFrom >= 0) (list.size - levelsFrom + 2) / 3 else 0
-        val headingY = itemRows * row
-        val length = headingY + if (levelsFrom >= 0) HEADING + levelRows * row else 0f
+        val sections = if (panel == Panel.ITEMS) list.groupBy { Section.of(it) } else mapOf(Section.ITEMS to list)
+        var length = 0f
+        val starts = sections.mapValues { (section, members) ->
+            if (section.heading != null) length += HEADING
+            length.also { length += (members.size + 2) / 3 * row }
+        }
         maxScroll = (length - (bottom - top)).coerceAtLeast(0f)
         scroll = scroll.coerceIn(0f, maxScroll)
         if (list.isEmpty()) {
@@ -857,16 +901,15 @@ class PortalView(
         }
         canvas.save()
         canvas.clipRect(listBounds)
-        if (levelsFrom >= 0) {
-            val y = top + headingY - scroll
-            box(canvas, LEFT, y + 3, RIGHT, y + HEADING - 7, 9f, 0xFF0D1B23.toInt())
-            label(canvas, "Adventure Packs", (LEFT + RIGHT) / 2, y + 21, 15f, YELLOW, heavy)
+        for ((section, from) in starts) {
+            val y = top + from - HEADING - scroll
+            if (section.heading == null || y > bottom) continue
+            box(canvas, LEFT, y + 3, RIGHT, y + HEADING - 7, 9f, CARD)
+            label(canvas, section.heading, (LEFT + RIGHT) / 2, y + 21, 15f, INK, heavy)
         }
-        list.forEachIndexed { index, figure ->
-            val isLevel = levelsFrom in 0..index
-            val place = if (isLevel) index - levelsFrom else index
-            val x = LEFT + (place % 3) * COLUMN + 33
-            val start = top + (if (isLevel) headingY + HEADING else 0f) + (place / 3) * row - scroll
+        for ((section, members) in sections) members.forEachIndexed { index, figure ->
+            val x = LEFT + (index % 3) * COLUMN + 33
+            val start = top + starts.getValue(section) + (index / 3) * row - scroll
             if (start > bottom || start + row < top) return@forEachIndexed
             val y = if (isSorted) start + CHIP else start
             val isUsed = placed.any { it?.path == figure.path } || drag?.figure?.path == figure.path
@@ -901,17 +944,17 @@ class PortalView(
 
     private fun drawGameMenu(canvas: Canvas) {
         // Covers what lies under it, so that a press beside the choices only closes the menu.
-        targets += Target(RectF(0f, 72f, WIDTH, HEIGHT)) { change { menu = Menu.NONE } }
-        box(canvas, 12f, 76f, 262f, 510f, 20f, YELLOW)
-        box(canvas, 14f, 78f, 260f, 508f, 18f, GROUND)
+        targets += Target(RectF(0f, 62f, WIDTH, HEIGHT)) { change { menu = Menu.NONE } }
+        box(canvas, 12f, 64f, 262f, 476f, 20f, WHITE)
+        box(canvas, 14f, 66f, 260f, 474f, 18f, GROUND)
         (listOf<PortalGame?>(null) + PortalGame.entries).forEachIndexed { index, choice ->
-            val y = 86f + index * 60
+            val y = 72f + index * 57
             val isOn = game == choice
-            val color = if (isOn) YELLOW else BUTTON
-            button(canvas, 22f, y, 252f, y + 55, color, color, radius = 13f) {
+            val color = if (isOn) WHITE else BUTTON
+            button(canvas, 22f, y, 252f, y + 52, color, color, radius = 13f) {
                 change { game = choice; menu = Menu.NONE }
             }
-            label(canvas, choice?.label ?: "All games", 36f, y + 34, 17f, if (isOn) GROUND else INK, bold, Paint.Align.LEFT)
+            label(canvas, choice?.label ?: "All games", 36f, y + 32, 17f, if (isOn) BAR else INK, bold, Paint.Align.LEFT)
         }
     }
 
@@ -969,7 +1012,7 @@ class PortalView(
     ) = button(canvas, left, top, right, bottom, color, edge, 16f, onTap)
 
     private fun tab(canvas: Canvas, label: String, x: Float, y: Float, isOn: Boolean, onTap: () -> Unit) {
-        button(canvas, x, y, x + 105, y + 50, if (isOn) YELLOW else GROUND, if (isOn) YELLOW else EDGE, 14f, onTap)
+        button(canvas, x, y, x + 105, y + 50, if (isOn) WHITE else GROUND, if (isOn) WHITE else EDGE, 14f, onTap)
         label(canvas, label, x + 52.5f, y + 31, 15f, if (isOn) GROUND else INK)
     }
 
@@ -990,6 +1033,16 @@ class PortalView(
         canvas.scale(size / 24, size / 24)
         fill.color = color
         canvas.drawPath(shapes.getOrPut(data) { PortalShapes.parse(data) }, fill)
+        canvas.restore()
+    }
+
+    private fun outline(canvas: Canvas, data: String, x: Float, y: Float, size: Float, color: Int, width: Float) {
+        canvas.save()
+        canvas.translate(x - size / 2, y - size / 2)
+        canvas.scale(size / 24, size / 24)
+        line.color = color
+        line.strokeWidth = width
+        canvas.drawPath(shapes.getOrPut(data) { PortalShapes.parse(data) }, line)
         canvas.restore()
     }
 
@@ -1162,14 +1215,22 @@ class PortalView(
         const val HINT_MILLIS = 1600L
         const val CALM_FRAME_MILLIS = 40L
         const val FOLLOW_MILLIS = 1000L
-        val STAR = RectF(296f, 10f, 358f, 68f)
+        
+        /** Where a figure can be dropped to make it a favourite. */
+        val STAR = RectF(296f, 4f, 364f, 64f)
+
+        /** An upgrade, and what is drawn on it once it has been bought. */
+        val DIAMOND = PortalShapes.DIAMOND to PortalShapes.DIAMOND_INSIDE
+        val GEM = PortalShapes.GEM to PortalShapes.GEM_FACETS
 
         const val GROUND = 0xFF10212A.toInt()
         const val DEEP = 0xFF0C1A21.toInt()
         const val BUTTON = 0xFF1D3A47.toInt()
         const val EDGE = 0xFF4A7486.toInt()
         const val CARD = 0xFF0D1B23.toInt()
-        const val TROUGH = 0xFF2B4552.toInt()
+        const val BAR = 0xFF1F4251.toInt()
+        const val DIVIDER = 0xFF54808F.toInt()
+        const val WHITE = 0xFFFFFFFF.toInt()
         const val INK = 0xFFF2F7F5.toInt()
         const val PALE = 0xFFC9DADD.toInt()
         const val SOFT = 0xFFC9DADD.toInt()
