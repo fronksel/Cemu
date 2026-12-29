@@ -128,7 +128,7 @@ namespace coreinit
 
 	void OSMemoryBarrier()
 	{
-		// no-op
+		std::atomic_thread_fence(std::memory_order_seq_cst);
 	}
 
 	void OSGetMemBound(sint32 memType, MEMPTR<void>* offsetOutput, uint32be* sizeOutput)

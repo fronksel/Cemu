@@ -17,6 +17,48 @@
 #include <boost/stacktrace.hpp>
 #endif
 
+#if BOOST_PLAT_ANDROID && defined(__aarch64__)
+#include <ucontext.h>
+#include "Cafe/HW/Espresso/Recompiler/PPCRecompiler.h"
+
+static void CrashLog_WriteHostState(siginfo_t* info, void* context)
+{
+	const mcontext_t& mc = ((ucontext_t*)context)->uc_mcontext;
+	CrashLog_WriteLine(fmt::format("code {} fault address 0x{:x}", info->si_code, (uintptr_t)info->si_addr));
+	CrashLog_WriteLine(fmt::format("pc 0x{:x} sp 0x{:x} memory_base 0x{:x}", (uint64)mc.pc, (uint64)mc.sp, (uintptr_t)memory_base));
+	for (sint32 i = 0; i < 31; i++)
+		CrashLog_WriteLine(fmt::format("x{}={:016x}{}", i, (uint64)mc.regs[i], (i % 4) == 3 ? "" : " "), (i % 4) == 3 || i == 30);
+
+	PPCRecFunction_t* func = PPCRecompiler_findFunctionByHostAddress((uintptr_t)mc.pc);
+	if (!func)
+	{
+		CrashLog_WriteLine("pc is not inside recompiled code");
+		return;
+	}
+	const uintptr_t codeStart = (uintptr_t)func->x86Code;
+	const uintptr_t codeEnd = codeStart + func->x86Size;
+	CrashLog_WriteLine(fmt::format("pc is inside recompiled function {:08x} (size 0x{:x}) at host offset 0x{:x} of 0x{:x}", func->ppcAddress, func->ppcSize, (uintptr_t)mc.pc - codeStart, func->x86Size));
+	CrashLog_WriteLine("host code:");
+	for (sint32 i = -32; i < 16; i++)
+	{
+		const uintptr_t addr = (uintptr_t)mc.pc + (sint64)i * 4;
+		if (addr < codeStart || addr + 4 > codeEnd)
+			continue;
+		CrashLog_WriteLine(fmt::format("{}{:08x}", i == 0 ? ">" : " ", *(uint32*)addr), false);
+	}
+	CrashLog_WriteLine("");
+	CrashLog_WriteLine("guest code:");
+	for (auto& range : func->list_ranges)
+	{
+		CrashLog_WriteLine(fmt::format("[{:08x}]", range.ppcAddress), false);
+		const uint32 size = std::min<uint32>(range.ppcSize, 0x1000);
+		for (uint32 i = 0; i < size && memory_isAddressRangeAccessible(range.ppcAddress + i, 4); i += 4)
+			CrashLog_WriteLine(fmt::format(" {:08x}", memory_readU32(range.ppcAddress + i)), false);
+		CrashLog_WriteLine("");
+	}
+}
+#endif
+
 #if BOOST_OS_LINUX && !BOOST_PLAT_ANDROID
 void DemangleAndPrintBacktrace(char** backtrace, size_t size)
 {
@@ -93,6 +135,9 @@ void handlerDumpingSignal(int sig, siginfo_t *info, void *context)
 	}
     CrashLog_WriteLine(fmt::format("Error: signal {}:", sig));
 #if BOOST_PLAT_ANDROID
+#if defined(__aarch64__)
+    CrashLog_WriteHostState(info, context);
+#endif
     CrashLog_WriteLine(to_string(boost::stacktrace::stacktrace()));
 #else
 	void* backtraceArray[128];
@@ -137,6 +182,7 @@ void handlerDumpingSignal(int sig, siginfo_t *info, void *context)
 		raise(sig);
 		return;
 	}
+	cemuLog_waitForFlush();
 	// exit process ignoring all issues
 	_Exit(1);
 }

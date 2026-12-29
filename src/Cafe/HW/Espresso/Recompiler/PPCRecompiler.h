@@ -24,6 +24,8 @@ struct PPCRecFunction_t
 	std::vector<ppcRecRange_t> list_ranges;
 };
 
+PPCRecFunction_t* PPCRecompiler_findFunctionByHostAddress(uintptr_t hostAddr);
+
 #include "Cafe/HW/Espresso/Recompiler/IML/IMLInstruction.h"
 #include "Cafe/HW/Espresso/Recompiler/IML/IMLSegment.h"
 

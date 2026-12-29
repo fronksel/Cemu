@@ -264,6 +264,11 @@ bool PPCRecompilerX64Gen_imlInstruction_macro(PPCRecFunction_t* PPCRecFunction, 
 		x64Gen_int3(x64GenContext);
 		return true;
 	}
+	else if( imlInstruction->operation == PPCREC_IML_MACRO_MEMORY_BARRIER )
+	{
+		// loads and stores are already ordered strongly enough on x86
+		return true;
+	}
 	else if( imlInstruction->operation == PPCREC_IML_MACRO_COUNT_CYCLES )
 	{
 		uint32 cycleCount = imlInstruction->op_macro.param;

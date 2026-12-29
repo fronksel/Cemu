@@ -770,11 +770,15 @@ bool PPCRecompilerImlGen_BCSPR(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 
 bool PPCRecompilerImlGen_ISYNC(ppcImlGenContext_t* ppcImlGenContext, uint32 opcode)
 {
+	// used after acquiring a lock, later accesses must not be performed before the lock was read
+	ppcImlGenContext->emitInst().make_macro(PPCREC_IML_MACRO_MEMORY_BARRIER, 1, 0, 0, IMLREG_INVALID);
 	return true;
 }
 
 bool PPCRecompilerImlGen_SYNC(ppcImlGenContext_t* ppcImlGenContext, uint32 opcode)
 {
+	// also used for EIEIO
+	ppcImlGenContext->emitInst().make_macro(PPCREC_IML_MACRO_MEMORY_BARRIER, 0, 0, 0, IMLREG_INVALID);
 	return true;
 }
 
@@ -1547,7 +1551,7 @@ bool PPCRecompilerImlGen_STWCX(ppcImlGenContext_t* ppcImlGenContext, uint32 opco
 	IMLReg regCrGT = _GetRegCR(ppcImlGenContext, 0, Espresso::CR_BIT_INDEX_GT);
 	IMLReg regCrEQ = _GetRegCR(ppcImlGenContext, 0, Espresso::CR_BIT_INDEX_EQ);
 	IMLReg regCrSO = _GetRegCR(ppcImlGenContext, 0, Espresso::CR_BIT_INDEX_SO);
-	IMLReg regXerSO = _GetRegCR(ppcImlGenContext, 0, Espresso::CR_BIT_INDEX_SO);
+	IMLReg regXerSO = PPCRecompilerImlGen_loadRegister(ppcImlGenContext, PPCREC_NAME_XER_SO);
 	ppcImlGenContext->emitInst().make_r_s32(PPCREC_IML_OP_ASSIGN, regCrLT, 0);
 	ppcImlGenContext->emitInst().make_r_s32(PPCREC_IML_OP_ASSIGN, regCrGT, 0);
 	ppcImlGenContext->emitInst().make_r_r(PPCREC_IML_OP_ASSIGN, regCrSO, regXerSO);
@@ -2506,6 +2510,9 @@ bool PPCRecompiler_decodePPCInstruction(ppcImlGenContext_t* ppcImlGenContext)
 			if (PPCRecompilerImlGen_SRAWI(ppcImlGenContext, opcode) == false)
 				unsupportedInstructionFound = true;
 			break;
+		case 854: // EIEIO
+			PPCRecompilerImlGen_SYNC(ppcImlGenContext, opcode);
+			break;
 		case 918: // STHBRX
 			if (!PPCRecompilerImlGen_STORE_INDEXED(ppcImlGenContext, opcode, 16, false, false))
 				unsupportedInstructionFound = true;
@@ -3107,6 +3114,7 @@ void PPCRecompiler_SetSegmentsUncertainFlow(ppcImlGenContext_t& ppcImlGenContext
 					break;
 				case PPCREC_IML_MACRO_DEBUGBREAK:
 				case PPCREC_IML_MACRO_COUNT_CYCLES:
+				case PPCREC_IML_MACRO_MEMORY_BARRIER:
 					break;
 				default:
 				cemu_assert_unimplemented();
@@ -3283,12 +3291,14 @@ bool PPCRecompiler_generateIntermediateCode(ppcImlGenContext_t& ppcImlGenContext
 	if (!PPCRecompiler_GenerateIML(ppcImlGenContext, boundaryTracker, entryAddresses))
 		return false;
 
-	// set range
-	// todo - support non-continuous functions for the range tracking?
-	ppcRecRange_t recRange;
-	recRange.ppcAddress = ppcRecFunc->ppcAddress;
-	recRange.ppcSize = ppcRecFunc->ppcSize;
-	ppcRecFunc->list_ranges.push_back(recRange);
+	// track all ranges covered by this recompiled function
+	for (auto& range : boundaryTracker.GetRanges())
+	{
+		ppcRecRange_t recRange{};
+		recRange.ppcAddress = range.startAddress;
+		recRange.ppcSize = range.length;
+		ppcRecFunc->list_ranges.push_back(recRange);
+	}
 
 	
 	return true;

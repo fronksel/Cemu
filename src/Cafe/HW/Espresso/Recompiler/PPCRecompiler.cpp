@@ -1,3 +1,4 @@
+#include <deque>
 #include "Cafe/HW/Espresso/Interpreter/PPCInterpreterInternal.h"
 #include "PPCFunctionBoundaryTracker.h"
 #include "PPCRecompiler.h"
@@ -350,6 +351,21 @@ bool PPCRecompiler_ApplyIMLPasses(ppcImlGenContext_t& ppcImlGenContext)
 	return true;
 }
 
+// every function that was ever activated (recompiled code is never freed), used by the crash handler
+static std::deque<PPCRecFunction_t*> s_activatedFunctions;
+
+// called from the crash handler, therefore doesn't take the recompiler lock
+PPCRecFunction_t* PPCRecompiler_findFunctionByHostAddress(uintptr_t hostAddr)
+{
+	for (auto it = s_activatedFunctions.rbegin(); it != s_activatedFunctions.rend(); ++it)
+	{
+		const uintptr_t start = (uintptr_t)(*it)->x86Code;
+		if (hostAddr >= start && hostAddr < start + (*it)->x86Size)
+			return *it;
+	}
+	return nullptr;
+}
+
 bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFunctionBoundaryTracker::PPCRange_t& range, PPCRecFunction_t* ppcRecFunc, std::vector<std::pair<MPTR, uint32>>& entryPoints)
 {
 	// update jump table
@@ -397,12 +413,14 @@ bool PPCRecompiler_makeRecompiledFunctionActive(uint32 initialEntryPoint, PPCFun
 	// therefore we reset all addresses that are still marked as visited (but not recompiled)
 	// we dont remove the points from the queue but any address thats not marked as visited won't get recompiled
 	// if they are reachable, the interpreter will queue them again
-	for (uint32 v = range.startAddress; v <= (range.startAddress + range.length); v += 4)
+	for (uint32 v = range.startAddress; v < (range.startAddress + range.length); v += 4)
 	{
 		auto funcPtr = ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[v / 4];
 		if (funcPtr == PPCRecompiler_leaveRecompilerCode_visited)
 			ppcRecompilerInstanceData->ppcRecompilerDirectJumpTable[v / 4] = PPCRecompiler_leaveRecompilerCode_unvisited;
 	}
+
+	s_activatedFunctions.emplace_back(ppcRecFunc);
 
 	// register ranges
 	for (auto& r : ppcRecFunc->list_ranges)

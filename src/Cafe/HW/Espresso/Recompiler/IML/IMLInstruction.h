@@ -176,6 +176,7 @@ enum
 	PPCREC_IML_MACRO_COUNT_CYCLES,	// decrease current remaining thread cycles by a certain amount
 	PPCREC_IML_MACRO_HLE,			// HLE function call
 	PPCREC_IML_MACRO_LEAVE,			// leaves recompiler and switches to interpeter
+	PPCREC_IML_MACRO_MEMORY_BARRIER,	// orders memory accesses, param = 1 if only prior loads have to be ordered
 	// debugging
 	PPCREC_IML_MACRO_DEBUGBREAK,	// throws a debugbreak
 };
