@@ -1608,11 +1608,16 @@ bool PPCRecompiler_generateAArch64Code(struct PPCRecFunction_t* PPCRecFunction, 
 		return false;
 	}
 
+	// processAllJumps() moves the write position back to each jump. Without restoring it afterwards,
+	// readyRE() only clears the instruction cache up to the last jump and the CPU may run stale code after it
+	const size_t codeSize = aarch64GenContext.getSize();
 	if (!aarch64GenContext.processAllJumps())
 	{
 		cemuLog_log(LogType::Recompiler, "PPCRecompiler_generateAArch64Code(): some jumps exceeded the +/-128MB offset.");
 		return false;
 	}
+
+	aarch64GenContext.setSize(codeSize);
 
 	aarch64GenContext.readyRE();
 

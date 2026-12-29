@@ -927,7 +927,7 @@ namespace nsyshid
 
 		replyBuf[0] = 'Q';
 		replyBuf[2] = block;
-		if (skylander.status & 1)
+		if ((skylander.status & 1) && block < SKY_BLOCK_COUNT)
 		{
 			replyBuf[1] = (0x10 | skyNum);
 			memcpy(replyBuf + 3, skylander.data.data() + (16 * block), 16);
@@ -948,7 +948,7 @@ namespace nsyshid
 		replyBuf[0] = 'W';
 		replyBuf[2] = block;
 
-		if (skylander.status & 1)
+		if ((skylander.status & 1) && block < SKY_BLOCK_COUNT)
 		{
 			replyBuf[1] = (0x10 | skyNum);
 			memcpy(skylander.data.data() + (block * 16), toWriteBuf, 16);
@@ -962,7 +962,8 @@ namespace nsyshid
 
 	std::array<uint8, 64> SkylanderUSB::GetStatus()
 	{
-		std::lock_guard lock(m_queryMutex);
+		// the figures and their queued status are changed by the UI thread under m_skyMutex
+		std::scoped_lock lock(m_queryMutex, m_skyMutex);
 		std::array<uint8, 64> interruptResponse = {};
 
 		if (!m_queries.empty())

@@ -82,6 +82,22 @@ jobs:
           export ANDROID_STORE_FILE=$(pwd)/portal-test-key/portal-test.p12
           ./gradlew assembleRelease
 
+      # Needed to read the crash reports, as the library in the APK has no function names.
+      - name: List the function names
+        continue-on-error: true
+        run: |
+          lib=$(find src/android/app/build/intermediates/merged_native_libs -name libCemuAndroid.so | head -1)
+          nm=$(find "$ANDROID_HOME/ndk" -name llvm-nm | sort | tail -1)
+          "$nm" -C -n --defined-only "$lib" | gzip -9 > symbols.txt.gz
+          ls -l symbols.txt.gz
+
+      - name: Upload the function names
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: symbols-${{ github.run_number }}
+          path: symbols.txt.gz
+
       - name: Save built libraries
         if: always()
         uses: actions/cache/save@v4

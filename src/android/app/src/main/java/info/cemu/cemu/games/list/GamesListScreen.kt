@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import info.cemu.cemu.R
+import info.cemu.cemu.common.storage.CrashReport
 import info.cemu.cemu.common.ui.components.FilledSearchToolbar
 import info.cemu.cemu.common.ui.extensions.showMessage
 import info.cemu.cemu.common.ui.localization.tr
@@ -138,6 +139,22 @@ fun GamesListScreen(
                                 snackbarHostState.showMessage(
                                     coroutineScope,
                                     tr("Failed to open log file")
+                                )
+                            }
+                        },
+                        shareCrashReport = {
+                            if (!CrashReport.file(context).isFile) {
+                                snackbarHostState.showMessage(
+                                    coroutineScope,
+                                    tr("There is no crash report")
+                                )
+                                return@GameListToolBarActionsMenu
+                            }
+
+                            if (!tryShareFile(context, CrashReport.FILE_NAME, "application/zip")) {
+                                snackbarHostState.showMessage(
+                                    coroutineScope,
+                                    tr("Failed to open crash report")
                                 )
                             }
                         },
@@ -389,6 +406,7 @@ private fun GameContextMenu(
 private fun GameListToolBarActionsMenu(
     openCemuFolder: () -> Unit,
     shareLogFile: () -> Unit,
+    shareCrashReport: () -> Unit,
     goToSettings: () -> Unit,
     goToTitleManager: () -> Unit,
     goToGraphicPacks: () -> Unit,
@@ -441,6 +459,10 @@ private fun GameListToolBarActionsMenu(
             text = tr("Share log file"),
         )
         DropdownMenuItem(
+            onClick = shareCrashReport,
+            text = tr("Share crash report"),
+        )
+        DropdownMenuItem(
             onClick = goToAboutCemu,
             text = tr("About Cemu"),
         )
@@ -453,17 +475,19 @@ private fun logFileExists(): Boolean {
     return File(NativeActiveSettings.getUserDataPath()).resolve(LOG_FILE_NAME).isFile
 }
 
-private fun tryShareLogFile(context: Context): Boolean {
+private fun tryShareLogFile(context: Context) = tryShareFile(context, LOG_FILE_NAME, "text/plain")
+
+private fun tryShareFile(context: Context, fileName: String, mimeType: String): Boolean {
     try {
         val fileUri = DocumentsContract.buildDocumentUri(
             DocumentsProvider.AUTHORITY,
-            DocumentsProvider.ROOT_ID + "/$LOG_FILE_NAME"
+            DocumentsProvider.ROOT_ID + "/$fileName"
         )
 
         val documentFile = DocumentFile.fromSingleUri(context, fileUri)!!
 
         val intent = Intent(Intent.ACTION_SEND)
-            .setDataAndType(documentFile.uri, "text/plain")
+            .setDataAndType(documentFile.uri, mimeType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .putExtra(Intent.EXTRA_STREAM, documentFile.uri)
 

@@ -6,6 +6,7 @@ import android.os.Bundle
 import info.cemu.cemu.common.settings.AppSettingsStore
 import info.cemu.cemu.common.storage.CemuSaveSyncManager
 import info.cemu.cemu.common.storage.CemuDataStorage
+import info.cemu.cemu.common.storage.CrashReport
 import info.cemu.cemu.common.ui.localization.setLanguage
 import info.cemu.cemu.common.ui.localization.setTranslations
 import info.cemu.cemu.emulation.EmulationSessionState
@@ -141,6 +142,7 @@ class CemuApplication : Application() {
     private fun initializeCemu() {
         cemuUserFolder = runBlocking { CemuDataStorage.prepareActiveRoot(this@CemuApplication) }
         CemuDataStorage.setActiveRoot(cemuUserFolder)
+        CrashReport.collect(this, cemuUserFolder)
 
         val displayMetrics = resources.displayMetrics
         setDPI(displayMetrics.density)
