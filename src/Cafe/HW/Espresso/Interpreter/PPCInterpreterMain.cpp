@@ -30,6 +30,7 @@ PPCInterpreter_t* PPCInterpreter_createInstance(unsigned int Entrypoint)
 
 TLS_WORKAROUND_NOINLINE PPCInterpreter_t* PPCInterpreter_getCurrentInstance()
 {
+	TLS_WORKAROUND_BARRIER();
 	return ppcInterpreterCurrentInstance;
 }
 

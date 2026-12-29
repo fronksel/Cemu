@@ -35,15 +35,17 @@ Fiber::~Fiber()
 	free(m_ctx);
 }
 
-Fiber* Fiber::PrepareCurrentThread(void* privateData)
+TLS_WORKAROUND_NOINLINE Fiber* Fiber::PrepareCurrentThread(void* privateData)
 {
+	TLS_WORKAROUND_BARRIER();
 	cemu_assert_debug(sCurrentFiber == nullptr);
     sCurrentFiber = new Fiber(privateData);
 	return sCurrentFiber;
 }
 
-void Fiber::Switch(Fiber& targetFiber)
+TLS_WORKAROUND_NOINLINE void Fiber::Switch(Fiber& targetFiber)
 {
+	TLS_WORKAROUND_BARRIER();
     Fiber* leavingFiber = sCurrentFiber;
     sCurrentFiber = &targetFiber;
 	std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -51,7 +53,8 @@ void Fiber::Switch(Fiber& targetFiber)
 	std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
-void* Fiber::GetFiberPrivateData()
+TLS_WORKAROUND_NOINLINE void* Fiber::GetFiberPrivateData()
 {
+	TLS_WORKAROUND_BARRIER();
 	return sCurrentFiber->m_privateData;
 }

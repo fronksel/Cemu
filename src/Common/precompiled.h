@@ -351,14 +351,17 @@ inline uint64 _udiv128(uint64 highDividend, uint64 lowDividend, uint64 divisor, 
     #define UNREACHABLE __assume(false)
 	#define ASSUME(__cond) __assume(__cond)
 	#define TLS_WORKAROUND_NOINLINE // no-op for MSVC as it has a flag for fiber-safe TLS optimizations
+	#define TLS_WORKAROUND_BARRIER()
 #elif defined(__GNUC__) && !defined(__llvm__)
     #define UNREACHABLE __builtin_unreachable()
 	#define ASSUME(__cond) __attribute__((assume(__cond)))
 	#define TLS_WORKAROUND_NOINLINE __attribute__((noinline))
+	#define TLS_WORKAROUND_BARRIER() asm volatile("" ::: "memory") // keeps calls to TLS accessors from being merged
 #elif defined(__clang__)
 	#define UNREACHABLE __builtin_unreachable()
 	#define ASSUME(__cond) __builtin_assume(__cond)
 	#define TLS_WORKAROUND_NOINLINE __attribute__((noinline))
+	#define TLS_WORKAROUND_BARRIER() asm volatile("" ::: "memory") // keeps calls to TLS accessors from being merged
 #else
     #error Unknown compiler
 #endif

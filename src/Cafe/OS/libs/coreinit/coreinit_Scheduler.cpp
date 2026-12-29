@@ -1,6 +1,9 @@
 #include "Cafe/OS/common/OSCommon.h"
 #include "coreinit_Scheduler.h"
 
+// guest threads are fibers which can continue on a different host thread after a reschedule
+// compilers assume that the address of a TLS variable never changes within a function
+// thus every function accessing TLS must not be inlined into code which can reschedule
 thread_local sint32 s_schedulerLockCount = 0;
 
 #if BOOST_OS_WINDOWS
@@ -11,7 +14,7 @@ CRITICAL_SECTION s_csSchedulerLock;
 pthread_mutex_t s_ptmSchedulerLock;
 #endif
 
-void __OSLockScheduler(void* obj)
+TLS_WORKAROUND_NOINLINE void __OSLockScheduler(void* obj)
 {
 #if BOOST_OS_WINDOWS
 	EnterCriticalSection(&s_csSchedulerLock);
@@ -22,12 +25,13 @@ void __OSLockScheduler(void* obj)
 	cemu_assert_debug(s_schedulerLockCount <= 1); // >= 2 should not happen. Scheduler lock does not allow recursion
 }
 
-bool __OSHasSchedulerLock()
+TLS_WORKAROUND_NOINLINE bool __OSHasSchedulerLock()
 {
+	TLS_WORKAROUND_BARRIER();
 	return s_schedulerLockCount > 0;
 }
 
-bool __OSTryLockScheduler(void* obj)
+TLS_WORKAROUND_NOINLINE bool __OSTryLockScheduler(void* obj)
 {
 	bool r;
 #if BOOST_OS_WINDOWS
@@ -43,7 +47,7 @@ bool __OSTryLockScheduler(void* obj)
 	return false;
 }
 
-void __OSUnlockScheduler(void* obj)
+TLS_WORKAROUND_NOINLINE void __OSUnlockScheduler(void* obj)
 {
 	s_schedulerLockCount--;
 	cemu_assert_debug(s_schedulerLockCount >= 0);
