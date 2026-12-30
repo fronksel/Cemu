@@ -658,12 +658,7 @@ private fun rememberPadDisplay(activity: Activity): Display? {
     var padDisplay by remember { mutableStateOf<Display?>(null) }
 
     fun updatePadDisplay() {
-        padDisplay =
-            if (activity.display.displayId == Display.DEFAULT_DISPLAY) {
-                DisplayUtils.getExternalDisplay(activity)
-            } else {
-                DisplayUtils.getInternalDisplay(activity)
-            }
+        padDisplay = DisplayUtils.getSecondDisplay(activity)
     }
 
     DisposableEffect(displayManager, activity) {
